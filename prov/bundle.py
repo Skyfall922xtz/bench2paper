@@ -20,6 +20,7 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import platform
+import shutil
 from pathlib import Path
 
 from matplotlib.figure import Figure as MplFigure
@@ -49,8 +50,9 @@ matplotlib.use("Agg")
 HERE = Path(__file__).resolve().parent
 manifest = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
 
-# Locate the repo that provides the ``viz`` package.
-candidates = [manifest.get("repo_root"), str(HERE)]
+# Prefer the vendored copy shipped inside the bundle (fully standalone); fall
+# back to the source repo only if the vendor dir is absent.
+candidates = [str(HERE / "_vendor"), manifest.get("repo_root"), str(HERE)]
 p = HERE
 for _ in range(6):
     candidates.append(str(p))
@@ -93,10 +95,39 @@ def _versions() -> dict[str, str]:
     return out
 
 
+def _req_base(req: str) -> str:
+    """Strip markers/extras/version specifiers to a bare distribution name."""
+    base = req.split(";")[0].split("[")[0]
+    for op in ("===", "==", ">=", "<=", "!=", "~=", ">", "<"):
+        base = base.split(op)[0]
+    return base.strip()
+
+
 def pinned_requirements() -> str:
-    v = _versions()
-    lines = [f"{pkg}=={v[pkg]}" for pkg in ("numpy", "scipy", "matplotlib", "pillow")]
-    return "\n".join(lines) + "\n"
+    """Pin the full transitive closure of the render stack (AGENTS: transitive).
+
+    Walking ``importlib.metadata.requires`` gives the same set a fresh venv would
+    install, so ``pip install -r requirements.txt`` reproduces the exact render
+    environment (fonts/metrics included via matplotlib's bundled DejaVu).
+    """
+    seen: dict[str, str] = {}
+    stack = ["numpy", "scipy", "matplotlib", "pillow"]
+    while stack:
+        name = stack.pop()
+        key = name.lower().replace("-", "_")
+        if key in seen:
+            continue
+        try:
+            seen[key] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+        for req in importlib.metadata.requires(name) or []:
+            if "extra ==" in req:  # optional extras are not needed to render
+                continue
+            base = _req_base(req)
+            if base and base.lower().replace("-", "_") not in seen:
+                stack.append(base)
+    return "\n".join(f"{k}=={v}" for k, v in sorted(seen.items())) + "\n"
 
 
 def build_bundle(
@@ -115,6 +146,15 @@ def build_bundle(
     out_dir.mkdir(parents=True, exist_ok=True)
     fig_dir = out_dir / "figures"
     fig_dir.mkdir(exist_ok=True)
+
+    # Vendor the render code + contract so reproduce.py is standalone (runs with
+    # only the pinned requirements, no source repo needed).
+    repo_root = Path(repo_root)
+    vendor = out_dir / "_vendor"
+    vendor.mkdir(exist_ok=True)
+    shutil.copyfile(repo_root / "contracts.py", vendor / "contracts.py")
+    shutil.copytree(repo_root / "viz", vendor / "viz", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__"))
 
     fig_dicts = []
     figure_hashes: dict[str, str] = {}

@@ -27,6 +27,10 @@ def _stat_string(stats: Stats) -> str:
         sym = "EC50"
     else:
         sym = "stat"
+    # A 4PL fit is an estimation, not a hypothesis test: report EC50 + R², not a
+    # meaningless p value.
+    if sym == "EC50":
+        return f"EC50 = {stats.statistic:.3g}, R² = {stats.effect_size:.4f}"
     df = ""
     if stats.df:
         df = "(" + ",".join(f"{d:g}" for d in stats.df) + ")"
