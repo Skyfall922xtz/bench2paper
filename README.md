@@ -1,5 +1,7 @@
 # bench2paper
 
+**Byte Dance Trae AI Hackathon**
+
 bench2paper turns instrument exports into traceable statistics, journal figures, manuscript drafts, and reproducible analysis bundles. The workbench streams its decisions from upload through artifact generation. [AGENTS.md](AGENTS.md) defines the shared contract and the responsibilities of each engine.
 
 ## Run locally
