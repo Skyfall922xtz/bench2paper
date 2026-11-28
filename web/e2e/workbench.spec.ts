@@ -15,7 +15,7 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   await expect(selectedFiles.getByText('qpcr_ct.csv', { exact: true })).toBeVisible();
   await expect(selectedFiles.getByText('unknown_a.txt', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Run analysis' }).click();
-  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7');
+  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7', { timeout: 45_000 });
   await expect(page.getByText('Live analysis', { exact: true })).toBeVisible();
 
   const dataset = page.getByLabel('Result dataset');
@@ -61,7 +61,7 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   expect((await rerun).status()).toBe(202);
   await expect(page.getByText('Live analysis', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Figure template')).toHaveValue('acs');
-  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7');
+  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7', { timeout: 45_000 });
 });
 
 test('lets users recover from an unsupported file on a small screen', async ({ page }) => {

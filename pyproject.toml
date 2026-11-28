@@ -28,4 +28,4 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["api"]
+testpaths = ["api", "tests"]
