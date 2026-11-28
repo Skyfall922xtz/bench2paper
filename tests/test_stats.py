@@ -11,7 +11,7 @@ from design.infer import infer_design
 from ingest import ingest_file
 from stats.engine import analyze_ingest
 from stats.fixtures import synthetic_pseudoreplication_fixture
-from stats.selector import bh_adjust, pairwise_tests, pseudoreplication_comparison, select_test
+from stats.selector import bh_adjust, build_plate_payload, pairwise_tests, pseudoreplication_comparison, select_test
 from stats.report import format_pvalue_line
 from stats.selftest import main as selftest_main, run_self_tests, self_test_badge
 
@@ -275,18 +275,16 @@ def test_selector_uses_anova_and_tukey_with_bh_for_three_groups() -> None:
     assert omnibus.statistic == pytest.approx(4.666666666666664)
     assert omnibus.p == pytest.approx(0.03167635202407839)
     assert omnibus.effect_name == "eta_squared"
-    assert omnibus.ci == pytest.approx((0.014591710948051258, 0.4782433358951576))
+    assert omnibus.ci == pytest.approx((0.0, 0.6923225619888274))
     assert contrasts[0].test == "Tukey HSD"
     assert contrasts[1].statistic == pytest.approx(4.242640687119288)
     assert [item.p for item in contrasts] == pytest.approx([0.59077061, 0.02772192, 0.15457997])
-    assert [item.p_adj for item in contrasts] == pytest.approx(
-        [0.59077061, 0.0831657467, 0.231869955]
-    )
-    assert all(item.correction == "BH" for item in contrasts)
+    assert [item.p_adj for item in contrasts] == [item.p for item in contrasts]
+    assert all(item.correction == "Tukey" for item in contrasts)
     assert len(omnibus.comparisons) == 3
     assert [item.a for item in omnibus.comparisons] == ["low", "low", "mid"]
     assert [item.b for item in omnibus.comparisons] == ["mid", "high", "high"]
-    assert [item.significant for item in omnibus.comparisons] == [False, False, False]
+    assert [item.significant for item in omnibus.comparisons] == [False, True, False]
 
 
 def test_selector_uses_kruskal_and_dunn_for_nonnormal_groups() -> None:
@@ -308,6 +306,16 @@ def test_selector_uses_kruskal_and_dunn_for_nonnormal_groups() -> None:
     assert omnibus.ci is not None
     assert contrasts[0].test == "Dunn"
     assert len(contrasts) == 3
+    assert len({item.p for item in contrasts}) == 3
+    assert [item.statistic for item in contrasts] == pytest.approx(
+        [-1.0060456720032946, -1.6767427866721576, -0.670697114668863]
+    )
+    assert [item.p for item in contrasts] == pytest.approx(
+        [0.3143936006056893, 0.09359278992305888, 0.5024135013214976]
+    )
+    assert [item.p_adj for item in contrasts] == pytest.approx(
+        [0.471590400908534, 0.28077836976917664, 0.5024135013214976]
+    )
     assert all(item.correction == "BH" and item.p_adj >= item.p for item in contrasts)
 
 
@@ -338,7 +346,7 @@ def test_selector_two_way_interaction_matches_statsmodels() -> None:
     assert result.p == pytest.approx(6.430895174435174e-15)
     assert result.effect_name == "partial_eta_squared"
     assert result.effect_size == pytest.approx(144.0 / 144.8)
-    assert result.ci == pytest.approx((0.9874818079750002, 0.997634246707382))
+    assert result.ci == pytest.approx((0.9849647473905031, 0.997159708735965))
 
 
 def test_bh_adjustment_matches_statsmodels() -> None:
@@ -375,9 +383,10 @@ def test_selector_repeated_measures_matches_mixedlm() -> None:
     assert result.test == "mixed linear model"
     assert result.statistic == pytest.approx(-0.18260810276442804)
     assert result.p == pytest.approx(0.8551055261649344, abs=1e-8)
-    assert result.effect_name == "cohens_d"
-    assert result.effect_size == pytest.approx(-0.6188456619269134)
-    assert result.ci == pytest.approx((-7.261021945475026, 6.023330621621198), abs=1e-7)
+    assert result.effect_name == "cohens_d_total"
+    assert result.effect_size == pytest.approx(-0.12912342776433666)
+    assert result.ci == pytest.approx((-1.5150272521140107, 1.2567803965853372), abs=1e-7)
+    assert result.notes["standardization"] == "total_sd"
     assert result.assumptions["shapiro_residuals"] is False
     assert result.assumptions["shapiro_p"] == pytest.approx(0.03569869365697384)
     assert result.assumptions["icc"] == pytest.approx(0.9564643140941892, abs=1e-7)
@@ -581,3 +590,115 @@ def test_runtime_self_test_matrix_is_deterministic() -> None:
 def test_self_test_cli_prints_computed_count(capsys: pytest.CaptureFixture[str]) -> None:
     assert selftest_main() == 0
     assert capsys.readouterr().out.strip() == self_test_badge(run_self_tests())
+
+
+def test_wilcoxon_reports_rank_sum_and_hodges_lehmann_ci() -> None:
+    differences = np.array([1, 2, 3, 4, 5, 6, 7, -2], dtype=float)
+    count = len(differences)
+    frame = pd.DataFrame(
+        {
+            "subject": [f"M{index}" for index in range(count)] * 2,
+            "arm": ["control"] * count + ["treated"] * count,
+            "signal": np.concatenate([np.zeros(count), differences]),
+        }
+    )
+    design = replace(
+        design_for(frame, {"subject": "sample", "arm": "factor", "signal": "signal"}),
+        test_family="wilcoxon",
+    )
+
+    result = select_test(frame, design, "signal")
+    walsh = np.add.outer(differences, differences)[np.triu_indices(count)] / 2
+    location = float(np.median(walsh))
+
+    assert result.statistic == pytest.approx(2.5)
+    assert result.p == pytest.approx(0.03125)
+    assert location == pytest.approx(3.5)
+    assert result.ci == pytest.approx((0.5, 6.0))
+
+
+def test_welch_cohens_d_uses_average_variance_not_standard_error() -> None:
+    left = np.array([-2, -1, -0.5, 0, 0.5, 1, 2], dtype=float)
+    right = np.array([-3, -1, 1, 3, 5, 7, 9], dtype=float)
+    frame = pd.DataFrame({"arm": ["left"] * len(left) + ["right"] * len(right), "signal": np.concatenate([left, right])})
+    design = design_for(frame, {"arm": "factor", "signal": "signal"})
+
+    result = select_test(frame, design, "signal")
+    average_sd = np.sqrt((left.var(ddof=1) + right.var(ddof=1)) / 2)
+
+    assert result.test == "Welch t-test"
+    assert result.effect_size == pytest.approx((left.mean() - right.mean()) / average_sd)
+
+
+def test_qpcr_condition_is_paired_and_subject_clustered() -> None:
+    ingest = ingest_file(Path(__file__).resolve().parents[1] / "data" / "qpcr_ct.csv")
+    frame = pd.DataFrame.from_records(ingest.records)
+
+    design = infer_design(frame, ingest.columns, "Ct")
+    result = select_test(frame, design, "Ct")
+
+    assert design.pairing is True
+    assert design.subject_col == "Sample"
+    assert design.replication.n_bio == 8
+    assert design.test_family == "mixedlm"
+    assert list(design.factors)[0] == "Condition"
+    assert result.test == "mixed linear model"
+    assert result.p == pytest.approx(0.000576247697179945, rel=1e-5)
+    assert "8 subject clusters" in result.notes["df"]
+    assert result.notes["unit"] == "subject"
+
+
+def test_analyze_ingest_accepts_explicit_signal_for_multi_signal_files() -> None:
+    ingest = ingest_file(Path(__file__).resolve().parents[1] / "data" / "qpcr_ct.csv")
+    records = [{**row, "Ct2": row["Ct"]} for row in ingest.records]
+    columns = [*ingest.columns, Column("Ct2", "signal", None, "numeric", 0.97)]
+    multi = replace(ingest, records=records, columns=columns)
+
+    with pytest.raises(ValueError, match="choose a signal"):
+        analyze_ingest(multi)
+    design, result = analyze_ingest(multi, signal="Ct2")
+
+    assert design.response == "Ct2"
+    assert result.test == "mixed linear model"
+
+
+def test_canonical_mixed_effect_is_standardized_by_total_sd() -> None:
+    ingest = ingest_file(Path(__file__).resolve().parents[1] / "data" / "plate_run_07.xlsx")
+
+    _, result = analyze_ingest(ingest, endpoint=24)
+
+    assert result.effect_name == "cohens_d_total"
+    assert result.effect_size == pytest.approx(1.036125364057328)
+    assert result.notes["standardization"] == "total_sd"
+
+
+def test_analyze_ingest_populates_qc_from_canonical_controls() -> None:
+    ingest = ingest_file(Path(__file__).resolve().parents[1] / "data" / "plate_run_07.xlsx")
+
+    _, result = analyze_ingest(
+        ingest,
+        endpoint=24,
+        qc_options={"saturation_threshold": 1.0, "expected_wells": 34},
+    )
+
+    assert set(result.qc) == {
+        "z_prime", "saturation_pct", "baseline_drift_slope", "snr",
+        "missing_well_count", "hampel_outlier_count",
+    }
+    assert result.qc["missing_well_count"] == 0.0
+    assert all(value is not None and np.isfinite(value) for value in result.qc.values())
+
+
+def test_plate_control_roles_use_exact_labels_not_substrings() -> None:
+    frame = pd.DataFrame(
+        {
+            "Well": ["A1", "A2", "A3"],
+            "Arm": ["Nonstandard", "Blankish", "Vehicle"],
+            "signal": [1.0, 2.0, 3.0],
+        }
+    )
+    design = design_for(frame, {"Well": "well", "Arm": "factor", "signal": "signal"})
+
+    wells = build_plate_payload(frame, design, "signal")
+
+    assert [well.role for well in wells] == ["sample", "sample", "sample"]

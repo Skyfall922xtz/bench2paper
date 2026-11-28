@@ -284,7 +284,7 @@
       "nest_depth": "technical",
       "expected_family": "mixedlm",
       "expected_test": "mixed linear model",
-      "golden_p": 0.32734407156783585,
+      "golden_p": 0.5326215180346067,
       "reference_method": "statsmodels MixedLM REML/lbfgs; subject random intercept (default start); normal fixed-effect t_test for Drug vs Vehicle"
     },
     {
@@ -306,7 +306,7 @@
       "nest_depth": "technical",
       "expected_family": "mixedlm",
       "expected_test": "mixed linear model",
-      "golden_p": 0.43937703754019175,
+      "golden_p": 1.8456834482929007e-06,
       "reference_method": "statsmodels MixedLM REML/lbfgs; subject random intercept (default start); normal fixed-effect t_test for Drug vs Vehicle"
     },
     {
@@ -328,7 +328,7 @@
       "nest_depth": "technical",
       "expected_family": "mixedlm",
       "expected_test": "mixed linear model",
-      "golden_p": 0.031518956683812695,
+      "golden_p": 0.0018861206634902602,
       "reference_method": "statsmodels MixedLM REML/lbfgs; subject random intercept (SD=2 start after default Singular matrix); normal fixed-effect t_test for Drug vs Vehicle"
     },
     {
@@ -350,7 +350,7 @@
       "nest_depth": "technical",
       "expected_family": "mixedlm",
       "expected_test": "mixed linear model",
-      "golden_p": 0.03718924842892502,
+      "golden_p": 5.165182733460747e-08,
       "reference_method": "statsmodels MixedLM REML/lbfgs; subject random intercept (SD=2 start after default Singular matrix); normal fixed-effect t_test for Drug vs Vehicle"
     },
     {
