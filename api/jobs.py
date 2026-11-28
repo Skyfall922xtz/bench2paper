@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from contracts import JobEvent, JobResult, STAGES, Stage, Status, to_dict
 
+from pipeline.errors import SchemaClarificationRequired
+
 from .cache import Cache, Entry, Input, cache_key
 
 log = logging.getLogger(__name__)
@@ -29,6 +31,7 @@ class Job:
     source: Source = "live"
     result: dict[str, Any] | None = None
     error: str | None = None
+    issue: dict[str, str] | None = None
     artifacts: Path | None = None
     events: list[dict[str, Any]] = field(default_factory=list)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
@@ -41,7 +44,7 @@ class Job:
         return {
             "job_id": self.id, "status": self.status, "source": self.source,
             "template": self.template, "result": self.result, "error": self.error,
-            "events": self.events,
+            "events": self.events, **({"issue": self.issue} if self.issue else {}),
         }
 
     def record(self, event: dict[str, Any]) -> None:
@@ -102,6 +105,9 @@ class JobQueue:
                     job.result = entry.result
                     job.artifacts = entry.artifacts
                     job.status = "complete"
+        except SchemaClarificationRequired as exc:
+            job.issue = {"kind": "schema_clarification", "file": exc.filename, "column": exc.column}
+            self.fail(job, str(exc))
         except ValueError as exc:
             self.fail(job, str(exc))
         except Exception:

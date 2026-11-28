@@ -33,5 +33,10 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/playwright
         run: npm exec --offline -- playwright install --with-deps --no-shell chromium
+      - name: Test the live browser and supported upload formats
+        working-directory: web
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/playwright
+        run: npm exec --offline -- playwright test workbench.spec.ts
       - name: Verify the offline demo and downloads
         run: make demo-verify PYTHON=3.12

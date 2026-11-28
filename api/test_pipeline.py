@@ -134,3 +134,24 @@ def test_production_runner_completes_transport_with_canonical_stage_boundaries(t
         with ZipFile(document) as archive:
             assert archive.testzip() is None
             assert {"contracts.py", "pipeline/run.py", "reproduce.py", "manifest.json", "requirements.txt"}.issubset(archive.namelist())
+
+
+def test_ambiguous_generic_column_reports_a_structured_clarification(tmp_path):
+    source = b"Sample,Pattern description\nA,one\nB,two\nC,three\nD,four\n"
+    with TestClient(create_app(Settings(tmp_path))) as client:
+        submitted = client.post("/jobs", files={"files": ("behavior_dataset.csv", source)})
+        assert submitted.status_code == 202
+        job_url = f"/jobs/{submitted.json()['job_id']}"
+        assert "event: done" in client.get(f"{job_url}/events").text
+        snapshot = client.get(job_url).json()
+
+    assert snapshot["status"] == "failed"
+    assert snapshot["result"] is None
+    assert snapshot["issue"] == {
+        "kind": "schema_clarification",
+        "file": "behavior_dataset.csv",
+        "column": "Pattern description",
+    }
+    assert snapshot["events"][-1]["stage"] == "schema"
+    assert "confirm role/unit" in snapshot["error"]
+    assert all(event["stage"] not in ("design", "stats") for event in snapshot["events"])

@@ -203,6 +203,12 @@ export interface JobResult {
   stage_timings_ms: Partial<Record<Stage, number>>;
 }
 
+export interface SchemaClarification {
+  kind: "schema_clarification";
+  file: string;
+  column: string;
+}
+
 export interface JobSnapshot {
   job_id: string;
   status: JobStatus;
@@ -210,6 +216,7 @@ export interface JobSnapshot {
   source: "live" | "cache" | "demo";
   result: JobResult | null;
   error: string | null;
+  issue?: SchemaClarification;
   events: JobEvent[];
 }
 
