@@ -65,3 +65,4 @@ tmp/
 .bench2paper/
 web/test-results/
 web/playwright-report/
+~$*
