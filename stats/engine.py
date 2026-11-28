@@ -4,9 +4,10 @@ from dataclasses import replace
 
 import pandas as pd
 
-from contracts import Design, Ingest, Stats
+from contracts import Design, Ingest, SelfTests, Stats
 from design.infer import infer_design
 from stats.selector import build_plate_payload, pseudoreplication_comparison, select_test
+from stats.selftest import run_self_tests
 
 
 def analyze_ingest(ingest: Ingest, endpoint: float | str | None = None) -> tuple[Design, Stats]:
@@ -49,4 +50,8 @@ def analyze_ingest(ingest: Ingest, endpoint: float | str | None = None) -> tuple
     if design.dose_col:
         dose_column = next(column for column in ingest.columns if column.name == design.dose_col)
         result = replace(result, dose_unit=dose_column.unit)
+    self_tests = run_self_tests()
+    if self_tests.failed:
+        raise ValueError(f"Statistics self-test gate failed: {', '.join(self_tests.failed)}")
+    result = replace(result, self_tests=SelfTests(passed=self_tests.passed, total=self_tests.total))
     return design, result
