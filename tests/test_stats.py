@@ -13,6 +13,7 @@ from stats.engine import analyze_ingest
 from stats.fixtures import synthetic_pseudoreplication_fixture
 from stats.selector import bh_adjust, pairwise_tests, pseudoreplication_comparison, select_test
 from stats.report import format_pvalue_line
+from stats.selftest import run_self_tests, self_test_badge
 
 
 def column(name: str, role: str) -> Column:
@@ -551,3 +552,26 @@ def test_canonical_plate_pseudoreplication_flip_and_contract_roundtrip() -> None
     assert to_json(from_dict(Stats, json.loads(serialized_stats))) == serialized_stats
     _, repeated = analyze_ingest(ingest, endpoint=24)
     assert to_json(repeated) == serialized_stats
+
+
+def test_runtime_self_test_matrix_matches_all_independent_goldens() -> None:
+    report = run_self_tests()
+
+    assert report.total == 60
+    assert report.passed == 60
+    assert report.failed == ()
+    assert self_test_badge(report) == "Statistics core: 60/60 self-tests passed"
+    assert {item.nominal_family for item in report.results} == {
+        "t2", "paired_t", "anova", "anova2", "rm_anova", "mixedlm", "4pl", "wilcoxon", "kruskal"
+    }
+    assert {item.distribution for item in report.results} == {"normal", "skew"}
+    assert {item.effect for item in report.results} == {"absent", "present"}
+    assert {item.nest_depth for item in report.results} == {"biological", "technical"}
+
+
+def test_runtime_self_test_matrix_is_deterministic() -> None:
+    first = run_self_tests()
+    second = run_self_tests()
+
+    assert first == second
+    assert self_test_badge(first) == f"Statistics core: {first.passed}/{first.total} self-tests passed"

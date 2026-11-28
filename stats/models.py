@@ -35,9 +35,11 @@ def fit_mixed_model(
     model_frame = frame.assign(_subject=subjects.to_numpy())
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        fit = smf.mixedlm(formula, model_frame, groups=model_frame["_subject"]).fit(
-            reml=True, method="lbfgs"
-        )
+        model = smf.mixedlm(formula, model_frame, groups=model_frame["_subject"])
+        try:
+            fit = model.fit(reml=True, method="lbfgs")
+        except np.linalg.LinAlgError:
+            fit = model.fit(reml=True, method="lbfgs", start_params=[2.0])
     if not fit.converged:
         raise ValueError("Mixed model did not converge")
     if effect_term not in fit.params.index:
