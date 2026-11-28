@@ -1,0 +1,345 @@
+{
+  "datasets": [
+    {
+      "filename": "plate_run_07.xlsx",
+      "row_count": 240,
+      "preview": [
+        {
+          "Well": "A1",
+          "Sample": "M1",
+          "Time [h]": 0,
+          "Abs 450": 0.445,
+          "Arm": "Control"
+        },
+        {
+          "Well": "A2",
+          "Sample": "M1",
+          "Time [h]": 0,
+          "Abs 450": 0.461,
+          "Arm": "Control"
+        },
+        {
+          "Well": "A3",
+          "Sample": "M1",
+          "Time [h]": 0,
+          "Abs 450": 0.477,
+          "Arm": "Control"
+        },
+        {
+          "Well": "A4",
+          "Sample": "M1",
+          "Time [h]": 0,
+          "Abs 450": 0.493,
+          "Arm": "Control"
+        },
+        {
+          "Well": "A5",
+          "Sample": "M1",
+          "Time [h]": 0,
+          "Abs 450": 0.595,
+          "Arm": "Treated"
+        },
+        {
+          "Well": "A6",
+          "Sample": "M1",
+          "Time [h]": 0,
+          "Abs 450": 0.611,
+          "Arm": "Treated"
+        },
+        {
+          "Well": "A7",
+          "Sample": "M1",
+          "Time [h]": 0,
+          "Abs 450": 0.627,
+          "Arm": "Treated"
+        },
+        {
+          "Well": "A8",
+          "Sample": "M1",
+          "Time [h]": 0,
+          "Abs 450": 0.643,
+          "Arm": "Treated"
+        },
+        {
+          "Well": "A9",
+          "Sample": "M2",
+          "Time [h]": 0,
+          "Abs 450": 0.47,
+          "Arm": "Control"
+        },
+        {
+          "Well": "A10",
+          "Sample": "M2",
+          "Time [h]": 0,
+          "Abs 450": 0.486,
+          "Arm": "Control"
+        },
+        {
+          "Well": "A11",
+          "Sample": "M2",
+          "Time [h]": 0,
+          "Abs 450": 0.502,
+          "Arm": "Control"
+        },
+        {
+          "Well": "A12",
+          "Sample": "M2",
+          "Time [h]": 0,
+          "Abs 450": 0.518,
+          "Arm": "Control"
+        },
+        {
+          "Well": "B1",
+          "Sample": "M2",
+          "Time [h]": 0,
+          "Abs 450": 0.62,
+          "Arm": "Treated"
+        },
+        {
+          "Well": "B2",
+          "Sample": "M2",
+          "Time [h]": 0,
+          "Abs 450": 0.636,
+          "Arm": "Treated"
+        },
+        {
+          "Well": "B3",
+          "Sample": "M2",
+          "Time [h]": 0,
+          "Abs 450": 0.652,
+          "Arm": "Treated"
+        },
+        {
+          "Well": "B4",
+          "Sample": "M2",
+          "Time [h]": 0,
+          "Abs 450": 0.668,
+          "Arm": "Treated"
+        },
+        {
+          "Well": "B5",
+          "Sample": "M3",
+          "Time [h]": 0,
+          "Abs 450": 0.495,
+          "Arm": "Control"
+        },
+        {
+          "Well": "B6",
+          "Sample": "M3",
+          "Time [h]": 0,
+          "Abs 450": 0.511,
+          "Arm": "Control"
+        },
+        {
+          "Well": "B7",
+          "Sample": "M3",
+          "Time [h]": 0,
+          "Abs 450": 0.527,
+          "Arm": "Control"
+        },
+        {
+          "Well": "B8",
+          "Sample": "M3",
+          "Time [h]": 0,
+          "Abs 450": 0.543,
+          "Arm": "Control"
+        }
+      ],
+      "columns": [
+        {
+          "name": "Well",
+          "role": "well",
+          "dtype": "string",
+          "unit": null,
+          "confidence": 1.0
+        },
+        {
+          "name": "Sample",
+          "role": "subject",
+          "dtype": "string",
+          "unit": null,
+          "confidence": 0.98
+        },
+        {
+          "name": "Time [h]",
+          "role": "time",
+          "dtype": "number",
+          "unit": "h",
+          "confidence": 1.0
+        },
+        {
+          "name": "Abs 450",
+          "role": "outcome",
+          "dtype": "number",
+          "unit": "AU",
+          "confidence": 0.94
+        },
+        {
+          "name": "Arm",
+          "role": "condition",
+          "dtype": "string",
+          "unit": null,
+          "confidence": 0.99
+        }
+      ],
+      "design": {
+        "outcome": "Abs 450",
+        "factors": {
+          "Arm": [
+            "Control",
+            "Treated"
+          ],
+          "Time [h]": [
+            0,
+            2,
+            4,
+            8,
+            24
+          ]
+        },
+        "replication": {
+          "unit": "sample",
+          "independent_n": 6,
+          "observations": 240,
+          "paired": true
+        },
+        "test_family": "Paired sample-level comparison",
+        "summary": "Five time points with four technical wells per sample and arm. Sample IDs are shared across conditions."
+      },
+      "stats": {
+        "primary": {
+          "test": "Paired t test on sample-level means",
+          "statistic": 1.57,
+          "p_value": 0.177,
+          "n": 6,
+          "unit": "sample contrasts",
+          "estimate": 0.082,
+          "ci": [
+            -0.052,
+            0.216
+          ],
+          "df": 5
+        },
+        "alt": {
+          "test": "Welch t test treating wells as independent",
+          "statistic": 3.72,
+          "p_value": 0.00025,
+          "n": 240,
+          "unit": "wells",
+          "estimate": 0.082,
+          "ci": [
+            0.038,
+            0.126
+          ],
+          "df": 234
+        },
+        "notes": [
+          "Technical wells were averaged within sample, arm, and time point.",
+          "This example shows how treating all wells as independent can change the apparent strength of evidence."
+        ]
+      },
+      "figure": {
+        "template": "nature",
+        "title": "Example group means",
+        "artifacts": {
+          "png": "plate_run_07/figure.png",
+          "svg": "plate_run_07/figure.svg",
+          "pdf": "plate_run_07/figure.pdf",
+          "tiff": "plate_run_07/figure.tiff"
+        },
+        "spec": {
+          "kind": "bar",
+          "width_mm": 89,
+          "dpi": 600,
+          "groups": [
+            "Control",
+            "Treated"
+          ],
+          "means": [
+            0.48,
+            0.63
+          ]
+        }
+      },
+      "report": {
+        "methods": "Technical measurements were averaged within samples. The primary comparison used a two-sided paired t test across six samples.",
+        "results": "The design-aware comparison yielded t(5) = 1.57, p = 0.177. The well-level exploratory comparison yielded p = 0.00025.",
+        "caption": "Example group means from six independent samples. The corresponding analysis reports uncertainty as the standard error of the mean (SEM).",
+        "compliance": [
+          {
+            "rule": "Figure width",
+            "passed": true,
+            "detail": "89 mm, single-column preset."
+          },
+          {
+            "rule": "Axis units",
+            "passed": true,
+            "detail": "Time (h) and absorbance (AU) are stated."
+          },
+          {
+            "rule": "Replicates and uncertainty",
+            "passed": true,
+            "detail": "The caption identifies the independent unit and defines SEM."
+          },
+          {
+            "rule": "House style",
+            "passed": false,
+            "detail": "Review the caption against the target journal’s current author guidance."
+          }
+        ]
+      },
+      "bundle": {
+        "archive": "plate_run_07/reproducibility.zip",
+        "manifest": "plate_run_07/manifest.json",
+        "input_sha256": "e7b062b2b09e7e655244bde8f2dc467abf5b4fe70854d344738b42b33ef1ab18"
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "stage": "ingest",
+      "msg": "Read 5 Excel worksheets with a shared header.",
+      "confidence": 1.0
+    },
+    {
+      "stage": "schema",
+      "msg": "Time, sample, arm, and absorbance were mapped to analysis roles.",
+      "confidence": 0.94
+    },
+    {
+      "stage": "design",
+      "msg": "The 240 well observations are grouped within six independent samples.",
+      "confidence": 0.98
+    },
+    {
+      "stage": "stats",
+      "msg": "Compared sample-level contrasts and reported the well-level comparator.",
+      "confidence": 0.98
+    },
+    {
+      "stage": "figure",
+      "msg": "Prepared a single-column figure for the Nature preset.",
+      "confidence": 1.0
+    },
+    {
+      "stage": "paper",
+      "msg": "Generated the caption and methods from recorded analysis choices.",
+      "confidence": 1.0
+    },
+    {
+      "stage": "bundle",
+      "msg": "Recorded source fingerprint and figure settings in the manifest.",
+      "confidence": 1.0
+    }
+  ],
+  "template": "nature",
+  "stage_timings_ms": {
+    "ingest": 124.1,
+    "schema": 8.5,
+    "design": 10.3,
+    "stats": 34.0,
+    "figure": 860.2,
+    "paper": 3.7,
+    "bundle": 25.1
+  }
+}

@@ -19,12 +19,12 @@ RUN = $(UV) run --locked --no-sync
 setup:
 	$(UV) sync --locked --python $(PYTHON)
 	$(NPM) --prefix web ci
-	cd web && $(NPM) exec -- playwright install chromium
+	cd web && $(NPM) exec -- playwright install --no-shell chromium
 
 setup-offline:
 	$(UV) sync --offline --locked --python $(PYTHON)
 	$(NPM) --prefix web ci --offline
-	cd web && node -e 'require("playwright").chromium.launch().then(browser => browser.close()).catch(error => { console.error(error); process.exitCode = 1 })'
+	cd web && node -e 'require("playwright").chromium.launch({ channel: "chromium", args: ["--disable-gpu"] }).then(browser => browser.close()).catch(error => { console.error(error); process.exitCode = 1 })'
 
 fixtures:
 	$(RUN) python -m demo.fixtures "$(BENCH2PAPER_DATA_DIR)/fixtures"
@@ -44,4 +44,4 @@ test:
 
 e2e: test
 	$(RUN) python -m demo.checks e2e
-	cd web && $(NPM) exec -- playwright test
+	cd web && $(NPM) exec --offline -- playwright test
