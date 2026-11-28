@@ -28,9 +28,13 @@ def _stat_string(stats: Stats) -> str:
     else:
         sym = "stat"
     # A 4PL fit is an estimation, not a hypothesis test: report EC50 + R², not a
-    # meaningless p value.
+    # meaningless p value. The engine stores statistic=F, effect_size=EC50 and
+    # R² in dose_fit.r2 — read the unambiguous dose_fit fields, not statistic.
     if sym == "EC50":
-        return f"EC50 = {stats.statistic:.3g}, R² = {stats.effect_size:.4f}"
+        fit = stats.dose_fit
+        ec50 = fit.ec50 if fit is not None else stats.effect_size
+        r2 = fit.r2 if fit is not None else float("nan")
+        return f"EC50 = {ec50:.3g}, R² = {r2:.4f}"
     df = ""
     if stats.df:
         df = "(" + ",".join(f"{d:g}" for d in stats.df) + ")"

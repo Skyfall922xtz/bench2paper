@@ -571,3 +571,19 @@ def test_cli_no_signal_honest_error(tmp_path):
     f.write_text("label\nalpha\nbeta\ngamma\n", encoding="utf-8")
     proc = _run_cli(["figure", str(f)], REPO)
     assert proc.returncode == 2
+
+
+def test_narrative_4pl_reports_engine_ec50_and_r2():
+    # Regression (honest numbers): the narrative must read dose_fit.ec50 / r2,
+    # not statistic (the F-value) or effect_size (EC50). Use the REAL production
+    # engine on canonical data, not the divergent P3 fixture that masked this.
+    from ingest import ingest_file
+    from stats.engine import analyze_ingest
+    from narrative.templates import _stat_string
+
+    _, stats = analyze_ingest(ingest_file(REPO / "data" / "unknown_a.txt"))
+    assert stats.dose_fit is not None
+    text = _stat_string(stats)
+    assert f"EC50 = {stats.dose_fit.ec50:.3g}" in text
+    assert f"R² = {stats.dose_fit.r2:.4f}" in text
+    assert f"EC50 = {stats.statistic:.3g}" not in text
