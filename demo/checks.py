@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -68,21 +69,29 @@ def validate_result(client: TestClient, snapshot: dict, paths: list[Path], *, re
         require(len(dataset["preview"]) == min(20, dataset["row_count"]), f"{name}: preview has the wrong row count.")
         require(all(col["name"] and col["role"] and col["dtype"] for col in dataset["columns"]), f"{name}: schema is empty.")
         design = dataset["design"]
-        require(design["outcome"] and design["factors"] and design["summary"], f"{name}: design is incomplete.")
-        require(design["replication"]["independent_n"] >= 2, f"{name}: independent n is missing.")
-        stats = dataset["stats"]
-        primary = stats["primary"]
-        require(primary["test"] and primary["statistic"] is not None, f"{name}: no test statistic.")
-        require(primary["p_value"] is not None and 0 <= primary["p_value"] <= 1, f"{name}: invalid p-value.")
+        require(design["response"] and design["factors"], f"{name}: design is incomplete.")
+        require(stats := dataset["stats"], f"{name}: statistics are missing.")
+        require(stats["test"] and math.isfinite(stats["statistic"]), f"{name}: no finite test statistic.")
         if path.name == "plate_run_07.xlsx":
-            require(stats["alt"] and stats["alt"]["p_value"] < 0.005 and primary["p_value"] > 0.05,
-                    f"{name}: expected naive p < .005 and replicate-aware p > .05; got {stats}.")
+            alt = stats["alt"]
+            require(design["test_family"] == "mixedlm" and stats["n_used"] == 6 and alt,
+                    f"{name}: expected a mixed model on six mice and a naive well-level comparison.")
+            require(alt["n_used"] > stats["n_used"] and alt["p"] is not None and stats["p"] is not None
+                    and alt["p"] < 0.05 < stats["p"], f"{name}: expected the canonical pseudoreplication flip.")
+        elif path.name == "unknown_a.txt":
+            fit = stats["dose_fit"]
+            require(design["test_family"] == "4pl" and fit and fit["ec50_ci"],
+                    f"{name}: expected a 4PL fit with an EC50 confidence interval.")
+            require(0 < fit["ec50_ci"][0] <= fit["ec50"] <= fit["ec50_ci"][1],
+                    f"{name}: invalid EC50 confidence interval.")
+        else:
+            require(design["pairing"] and stats["p"] is not None and 0 <= stats["p"] <= 1,
+                    f"{name}: paired Ct result is incomplete.")
         report = dataset["report"]
-        require(all(report[field].strip() for field in ("methods", "results", "caption")), f"{name}: paper has empty sections.")
-        require(bool(report["compliance"]), f"{name}: compliance checks are empty.")
-        figure = dataset["figure"]
-        require(figure["title"] and figure["spec"], f"{name}: figure metadata is empty.")
-        require(set(figure["artifacts"]) >= {"png", "svg", "pdf", "tiff"}, f"{name}: missing figure exports.")
+        require(report["methods"].strip() and report["results"].strip() and all(report["captions"]),
+                f"{name}: paper has empty sections.")
+        require(report["captions"] and report["compliance"], f"{name}: captions or compliance checks are empty.")
+        figures = dataset["figures"] or [dataset["figure"]]
         prefix = f"/artifacts/{snapshot['job_id']}/"
 
         def download(relative_path: str) -> bytes:
@@ -90,12 +99,16 @@ def validate_result(client: TestClient, snapshot: dict, paths: list[Path], *, re
             require(response.status_code == 200 and bool(response.content), f"{name}: could not download {relative_path}.")
             return response.content
 
-        for relative_path in figure["artifacts"].values():
-            download(relative_path)
+        for figure in figures:
+            require(figure["spec"] and len(figure["buffer_sha256"]) == 64, f"{name}: figure provenance is missing.")
+            require(set(figure["files"]) >= {"png", "svg", "pdf", "tiff"}, f"{name}: missing figure exports.")
+            for relative_path in figure["files"].values():
+                download(relative_path)
         bundle = dataset["bundle"]
-        manifest = json.loads(download(bundle["manifest"]))
+        manifest = json.loads(download(bundle["manifest_path"]))
         expected_hash = hashlib.sha256(path.read_bytes()).hexdigest()
-        require(bundle["input_sha256"] == expected_hash and bool(manifest), f"{name}: manifest hash does not match the upload.")
+        require(bundle["input_hashes"].get(name) == expected_hash and manifest["input"]["sha256"] == expected_hash,
+                f"{name}: manifest hash does not match the upload.")
         with ZipFile(BytesIO(download(bundle["archive"]))) as archive:
             require(archive.testzip() is None, f"{name}: reproducibility ZIP is corrupt.")
             require("reproduce.py" in archive.namelist(), f"{name}: reproduce.py is missing.")
@@ -126,7 +139,7 @@ def end_to_end(settings: Settings, fixtures: list[Path]) -> None:
             label = " + ".join(path.name for path in inputs)
             live, elapsed = run(client, inputs, "nature", "live")
             print(f"{label}: live {elapsed:.3f}s")
-            validate_result(client, live, inputs, reproduce=len(inputs) == 1 and settings.runner == "api.analysis:run_pipeline")
+            validate_result(client, live, inputs, reproduce=len(inputs) == 1 and settings.runner == "pipeline.run:run_pipeline")
             replay, elapsed = run(client, list(reversed(inputs)), "nature", "cache")
             print(f"{label}: replay {elapsed:.3f}s")
             require(live["result"] == replay["result"], "Cached data differs from the live result.")

@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from contracts import TEMPLATES
 from demo.fixtures import DEMO_NAMES
+from pipeline.p2_boundary import P2Stages
 
 from .cache import Cache, Input, artifact_file, artifact_names
 from .jobs import Job, JobQueue
@@ -37,16 +38,16 @@ RESERVED_STEMS = {
 @dataclass(frozen=True, slots=True)
 class Settings:
     data_dir: Path
-    runner: str = "api.analysis:run_pipeline"
-    revision: str = "1"
+    runner: str = "pipeline.run:run_pipeline"
+    revision: str = "2"
     demo_mode: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
             Path(os.environ.get("BENCH2PAPER_DATA_DIR", ".bench2paper")),
-            os.environ.get("BENCH2PAPER_RUNNER") or "api.analysis:run_pipeline",
-            os.environ.get("BENCH2PAPER_RUNNER_REVISION") or "1",
+            os.environ.get("BENCH2PAPER_RUNNER") or "pipeline.run:run_pipeline",
+            os.environ.get("BENCH2PAPER_RUNNER_REVISION") or "2",
             os.environ.get("DEMO_MODE") == "1",
         )
 
@@ -133,6 +134,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         uploads.mkdir(parents=True, exist_ok=True)
         cache_dir.mkdir(parents=True, exist_ok=True)
         revision = f"{settings.runner}@{settings.revision}"
+        if settings.runner == "pipeline.run:run_pipeline":
+            p2 = P2Stages.from_env()
+            revision = f"{revision}:{p2.design_reference}:{p2.stats_reference}"
         application.state.jobs = JobQueue(Cache(cache_dir), settings.runner, revision, settings.demo_mode)
         try:
             yield

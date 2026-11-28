@@ -161,6 +161,7 @@ class PlateWell:
     col: int
     value: float
     role: str = "sample"  # sample | positive | negative | blank
+    plate: str | None = None
 
 
 @dataclass(slots=True)
@@ -188,17 +189,23 @@ class FourPL:
 
 
 @dataclass(slots=True)
+class SelfTests:
+    passed: int
+    total: int
+
+
+@dataclass(slots=True)
 class Stats:
     """The honest statistical result plus everything viz/narrative need."""
 
     test: str
     statistic: float
     df: tuple[float, ...]
-    p: float
+    p: float | None
     p_adj: float | None
     correction: str | None
     effect_name: str
-    effect_size: float
+    effect_size: float | None
     ci: tuple[float, float] | None
     assumptions: dict[str, bool | float]
     n_used: int
@@ -213,6 +220,9 @@ class Stats:
     dose_points: list[DosePoint] = field(default_factory=list)
     dose_fit: FourPL | None = None
     dose_unit: str | None = None
+    qc: dict[str, float | None] = field(default_factory=dict)
+    effects: dict[str, Stats] = field(default_factory=dict)
+    self_tests: SelfTests | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -264,6 +274,7 @@ class Bundle:
     decision_log: list[Decision] = field(default_factory=list)
     figure_hashes: dict[str, str] = field(default_factory=dict)
     manifest: dict[str, Any] = field(default_factory=dict)
+    manifest_path: str | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -283,6 +294,7 @@ class DatasetResult:
     report: Report
     bundle: Bundle
     ingest: Ingest | None = None
+    figures: list[Figure] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -345,7 +357,7 @@ def to_json(obj: Any, *, indent: int | None = 2) -> str:
 _REGISTRY: dict[str, type] = {
     "Decision": Decision, "Column": Column, "Ingest": Ingest, "Replication": Replication,
     "Design": Design, "Comparison": Comparison, "GroupSummary": GroupSummary, "Timepoint": Timepoint,
-    "PlateWell": PlateWell, "DosePoint": DosePoint, "FourPL": FourPL, "Stats": Stats,
+    "PlateWell": PlateWell, "DosePoint": DosePoint, "FourPL": FourPL, "Stats": Stats, "SelfTests": SelfTests,
     "ComplianceCheck": ComplianceCheck, "Figure": Figure, "Report": Report, "Bundle": Bundle,
     "DatasetResult": DatasetResult, "JobResult": JobResult, "JobEvent": JobEvent,
 }
@@ -364,6 +376,8 @@ def _coerce(hint: Any, value: Any) -> Any:
         return value
     if core.startswith("tuple["):
         return tuple(value) if isinstance(value, (list, tuple)) else value
+    if core == "dict[str, Stats]" and isinstance(value, dict):
+        return {key: _construct(Stats, item) for key, item in value.items()}
     if core.startswith("dict["):
         return value
     for token in core.replace("|", " ").split():
@@ -388,7 +402,7 @@ def from_dict(cls: type, data: dict[str, Any]) -> Any:
 __all__ = [
     "Stage", "Status", "Role", "Container", "TestFamily", "ChartKind", "Template", "Cell",
     "STAGES", "TEMPLATES", "Decision", "Column", "Ingest", "Replication", "Design", "Comparison",
-    "GroupSummary", "Timepoint", "PlateWell", "DosePoint", "FourPL", "Stats", "ComplianceCheck",
+    "GroupSummary", "Timepoint", "PlateWell", "DosePoint", "FourPL", "Stats", "SelfTests", "ComplianceCheck",
     "Figure", "Report", "Bundle", "DatasetResult", "JobResult", "JobEvent", "Emit", "Runner",
     "to_dict", "to_json", "from_dict",
 ]

@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
-from contracts import JobEvent, STAGES, Stage, Status
+from contracts import JobEvent, JobResult, STAGES, Stage, Status, to_dict
 
 from .cache import Cache, Entry, Input, cache_key
 
@@ -136,5 +136,7 @@ class JobQueue:
             artifacts = staging / "artifacts"
             artifacts.mkdir()
             paths = [item.path for item in sorted(inputs, key=lambda item: item.name)]
-            result = asdict(run_pipeline(paths, config, job.template, artifacts, emit))
-            return self.cache.publish(staging, key, result, events)
+            result = run_pipeline(paths, config, job.template, artifacts, emit)
+            if not isinstance(result, JobResult):
+                raise TypeError("Configured runner must return a canonical JobResult.")
+            return self.cache.publish(staging, key, to_dict(result), events)

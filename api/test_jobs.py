@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from contracts import (
-    Bundle, Column, Comparison, ComplianceCheck, DatasetResult, Decision,
+    Bundle, Column, ComplianceCheck, DatasetResult, Decision,
     Design, Figure, JobResult, Replication, Report, STAGES, Stats,
 )
 
@@ -19,18 +19,20 @@ def run_test_pipeline(inputs, config, template, output_dir, emit):
     for stage in STAGES:
         emit(stage, "running", f"Start {stage}")
         emit(stage, "complete", f"Finished {stage}", 1)
-    figure = Figure(template, "Test figure", {"png": "figure.png"}, {"axis": "x"})
-    for name in ("figure.png", "bundle.zip", "manifest.json", "internal.txt"):
+    figure = Figure("test", "box", template, 89, 60, 600, "Caption", files={"png": "figure.png"})
+    secondary = Figure("secondary", "line", template, 89, 60, 600, "Caption", files={"svg": "other.svg"})
+    for name in ("figure.png", "other.svg", "bundle.zip", "manifest.json", "internal.txt"):
         (output_dir / name).write_bytes(b"test")
-    replication = Replication("subject", 4, 8, paired=True)
+    replication = Replication("biological", "Sample", None, 4, 1)
     dataset = DatasetResult(
-        inputs[0].name, 8, [{"x": 1}], [Column("x", "outcome", "integer")],
-        Design("x", {"condition": ["A", "B"]}, replication, "paired", "Four paired units"),
-        Stats(Comparison("paired t", 1.0, 0.2, 4, "subject")),
-        figure, Report("Method", "Result", "Caption", [ComplianceCheck("test", True, "ok")]),
-        Bundle("bundle.zip", "manifest.json", "0" * 64),
+        inputs[0].name, 8, [{"x": 1}], [Column("x", "signal", None, "integer", 1)],
+        Design({"condition": ["A", "B"]}, "x", None, None, None, True, "Sample", None, replication, "paired_t"),
+        Stats("Paired t-test", 1.0, (3,), 0.2, None, None, "Cohen's d", 0.5, None, {}, 4),
+        figure, Report("Method", "Result", ["Caption"], [ComplianceCheck("test", True, "ok")]),
+        Bundle("bundle.zip", "reproduce.py", "requirements.txt", manifest_path="manifest.json"),
+        figures=[figure, secondary],
     )
-    return JobResult([dataset], [Decision("ingest", "parsed")], template, dict.fromkeys(STAGES, 1.0))
+    return JobResult([dataset], [Decision("ingest", "parsed", "recognized header")], template, dict.fromkeys(STAGES, 1.0))
 
 
 @pytest.fixture
@@ -58,6 +60,8 @@ def test_live_replay_resume_and_artifact_policy(settings):
         resumed = client.get(f"/jobs/{job_id}/events", headers={"Last-Event-ID": "13"}).text
         assert [line for line in resumed.splitlines() if line.startswith("id:")] == ["id: 14"]
         assert client.get(f"/artifacts/{job_id}/figure.png").content == b"test"
+        assert client.get(f"/artifacts/{job_id}/other.svg").content == b"test"
+        assert client.get(f"/artifacts/{job_id}/manifest.json").content == b"test"
         assert client.get(f"/artifacts/{job_id}/internal.txt").status_code == 404
         replay, _ = submit(client)
         assert replay["source"] == "cache" and replay["result"] == live["result"]

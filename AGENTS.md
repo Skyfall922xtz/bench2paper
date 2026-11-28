@@ -96,6 +96,10 @@ artifacts) is a defect, not a shortcut.
   payloads without re-deriving statistics.
 - **`JobResult`** is multi-dataset (`datasets: list[DatasetResult]`) — the demo
   drops several files. `JobEvent` is the SSE shape.
+- Optional publication extensions include secondary `DatasetResult.figures` and a
+  downloadable `Bundle.manifest_path`. `Stats` may carry named effects, QC values,
+  and a measured self-test count from the stats engine. Use null for a p-value
+  or effect size only when the reported model does not define that quantity.
 - **Serialization**: use `to_dict / to_json / from_dict` (stdlib only) for the
   CLI, cache, and `reproduce.py`. `to_json` uses `allow_nan=False`.
 

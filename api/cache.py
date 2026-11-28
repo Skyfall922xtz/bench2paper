@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from filelock import FileLock
 
-CACHE_FORMAT = 1
+CACHE_FORMAT = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,11 +45,15 @@ def artifact_file(artifacts: Path, name: str) -> Path | None:
 
 
 def artifact_names(result: dict[str, Any]) -> set[str]:
-    return {
-        name
-        for dataset in result["datasets"]
-        for name in (*dataset["figure"]["artifacts"].values(), dataset["bundle"]["archive"], dataset["bundle"]["manifest"])
-    }
+    names = set()
+    for dataset in result["datasets"]:
+        for figure in [dataset["figure"], *dataset.get("figures", [])]:
+            names.update(figure["files"].values())
+        bundle = dataset["bundle"]
+        names.add(bundle["archive"])
+        if bundle.get("manifest_path"):
+            names.add(bundle["manifest_path"])
+    return names
 
 
 class Cache:
