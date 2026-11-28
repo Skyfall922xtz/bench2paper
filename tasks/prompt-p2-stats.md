@@ -6,7 +6,8 @@ the statistics you already have *real, canonical-conformant, and provable on the
 one demo dataset*. Your math is the best on any branch — the job is integration
 and proof, not more math.
 
-Branch: `p2-stats`. Owns: `design/`, `stats/`, `qc/metrics.py`, `tests/test_stats.py`,
+Target: the implementer on branch **`p2-stats`** (PR #4, "P2: design + statistics core").
+Owns: `design/`, `stats/`, `qc/metrics.py`, `tests/test_stats.py`,
 `tests/test_qc.py`. Never edit `ingest/`, `schema/`, `viz/`, `api/`, `web/`, `contracts.py`.
 
 ## Hard rules (from AGENTS.md)
