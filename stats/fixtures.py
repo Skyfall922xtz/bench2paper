@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 
-def plate_pseudoreplication_fixture(seed: int = 21) -> pd.DataFrame:
+def synthetic_pseudoreplication_fixture(seed: int = 21) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     subject_effect = {f"M{index + 1}": float(rng.normal(0, 0.30)) for index in range(6)}
     rows = []

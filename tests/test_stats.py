@@ -1,12 +1,16 @@
 from dataclasses import replace
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from contracts import Column, Design
+from contracts import Column, Design, DosePoint, FourPL, GroupSummary, Stats, from_dict, to_json
 from design.infer import infer_design
-from stats.fixtures import plate_pseudoreplication_fixture
+from ingest import ingest_file
+from stats.engine import analyze_ingest
+from stats.fixtures import synthetic_pseudoreplication_fixture
 from stats.selector import bh_adjust, pairwise_tests, pseudoreplication_comparison, select_test
 from stats.report import format_pvalue_line
 
@@ -52,6 +56,8 @@ def test_infer_factors_levels_time_and_blocking() -> None:
     assert design.blocking == "plate"
     assert design.pairing is True
     assert design.test_family == "rm_anova"
+    assert design.response == "signal"
+    assert design.subject_col == "subject"
 
 
 def test_infer_m3_w2_ids_as_nested_technical_replicates() -> None:
@@ -183,9 +189,10 @@ def test_selector_chooses_ttest_when_group_assumptions_pass() -> None:
 
     assert result.test == "independent t-test"
     assert result.statistic == pytest.approx(-3.0)
-    assert result.df == "8"
+    assert result.df == (8.0,)
     assert result.p == pytest.approx(0.01707168123378265)
-    assert result.effect == pytest.approx(("cohens_d", -1.8973665961010275))
+    assert result.effect_name == "cohens_d"
+    assert result.effect_size == pytest.approx(-1.8973665961010275)
     assert result.ci == pytest.approx((-5.306004135204166, -0.6939958647958342))
     assert result.assumptions["shapiro"] is True
     assert result.assumptions["levene"] is True
@@ -207,7 +214,7 @@ def test_selector_chooses_mann_whitney_for_nonnormal_groups() -> None:
     assert result.statistic == pytest.approx(14.5)
     assert result.p == pytest.approx(0.5913701470998489)
     assert result.assumptions["shapiro"] is False
-    assert result.effect[0] == "cohens_d"
+    assert result.effect_name == "cohens_d"
     assert result.ci is not None
 
 
@@ -225,9 +232,10 @@ def test_selector_chooses_paired_ttest_for_normal_differences() -> None:
 
     assert result.test == "paired t-test"
     assert result.statistic == pytest.approx(14.142135623730951)
-    assert result.df == "4"
+    assert result.df == (4.0,)
     assert result.p == pytest.approx(0.00014512817061319757)
-    assert result.effect == pytest.approx(("cohens_dz", 6.32455532033676))
+    assert result.effect_name == "cohens_dz"
+    assert result.effect_size == pytest.approx(6.32455532033676)
     assert result.assumptions["shapiro_differences"] is True
 
 
@@ -247,7 +255,7 @@ def test_selector_chooses_exact_wilcoxon_for_nonnormal_differences() -> None:
     assert result.statistic == pytest.approx(0.0)
     assert result.p == pytest.approx(0.0078125)
     assert result.assumptions["shapiro_differences"] is False
-    assert result.df == "8"
+    assert result.df == (8.0,)
 
 
 def test_selector_uses_anova_and_tukey_with_bh_for_three_groups() -> None:
@@ -265,7 +273,7 @@ def test_selector_uses_anova_and_tukey_with_bh_for_three_groups() -> None:
     assert omnibus.test == "one-way ANOVA"
     assert omnibus.statistic == pytest.approx(4.666666666666664)
     assert omnibus.p == pytest.approx(0.03167635202407839)
-    assert omnibus.effect[0] == "eta_squared"
+    assert omnibus.effect_name == "eta_squared"
     assert omnibus.ci == pytest.approx((0.014591710948051258, 0.4782433358951576))
     assert contrasts[0].test == "Tukey HSD"
     assert contrasts[1].statistic == pytest.approx(4.242640687119288)
@@ -274,6 +282,10 @@ def test_selector_uses_anova_and_tukey_with_bh_for_three_groups() -> None:
         [0.59077061, 0.0831657467, 0.231869955]
     )
     assert all(item.correction == "BH" for item in contrasts)
+    assert len(omnibus.comparisons) == 3
+    assert [item.a for item in omnibus.comparisons] == ["low", "low", "mid"]
+    assert [item.b for item in omnibus.comparisons] == ["mid", "high", "high"]
+    assert [item.significant for item in omnibus.comparisons] == [False, False, False]
 
 
 def test_selector_uses_kruskal_and_dunn_for_nonnormal_groups() -> None:
@@ -321,10 +333,10 @@ def test_selector_two_way_interaction_matches_statsmodels() -> None:
 
     assert result.test == "two-way ANOVA (interaction)"
     assert result.statistic == pytest.approx(2160.0)
-    assert result.df == "1,12"
+    assert result.df == (1.0, 12.0)
     assert result.p == pytest.approx(6.430895174435174e-15)
-    assert result.effect[0] == "partial_eta_squared"
-    assert result.effect[1] == pytest.approx(144.0 / 144.8)
+    assert result.effect_name == "partial_eta_squared"
+    assert result.effect_size == pytest.approx(144.0 / 144.8)
     assert result.ci == pytest.approx((0.9874818079750002, 0.997634246707382))
 
 
@@ -362,7 +374,8 @@ def test_selector_repeated_measures_matches_mixedlm() -> None:
     assert result.test == "mixed linear model"
     assert result.statistic == pytest.approx(-0.18260810276442804)
     assert result.p == pytest.approx(0.8551055261649344, abs=1e-8)
-    assert result.effect == pytest.approx(("cohens_d", -0.6188456619269134))
+    assert result.effect_name == "cohens_d"
+    assert result.effect_size == pytest.approx(-0.6188456619269134)
     assert result.ci == pytest.approx((-7.261021945475026, 6.023330621621198), abs=1e-7)
     assert result.assumptions["shapiro_residuals"] is False
     assert result.assumptions["shapiro_p"] == pytest.approx(0.03569869365697384)
@@ -386,7 +399,7 @@ def test_explicit_wilcoxon_family_uses_signed_rank_not_independent_groups() -> N
     result = select_test(frame, design, "signal")
 
     assert result.test == "Wilcoxon signed-rank"
-    assert result.df == "4"
+    assert result.df == (4.0,)
 
 
 def test_selector_four_parameter_logistic_dose_response() -> None:
@@ -401,17 +414,22 @@ def test_selector_four_parameter_logistic_dose_response() -> None:
     result = select_test(frame, design, "signal")
 
     assert result.test == "four-parameter logistic regression"
-    assert result.df == "3,2"
+    assert result.df == (3.0, 2.0)
     assert result.p == pytest.approx(4.898566224071217e-05)
-    assert result.effect[0] == "ec50"
-    assert result.effect[1] == pytest.approx(9.86530223)
+    assert result.effect_name == "ec50"
+    assert result.effect_size == pytest.approx(9.86530223)
     assert result.ci == pytest.approx((9.17515821, 10.60735802))
     assert result.assumptions["shapiro_residuals"] is True
+    assert isinstance(result.dose_fit, FourPL)
+    assert result.dose_fit.ec50 == pytest.approx(result.effect_size)
+    assert len(result.dose_fit.cov) == 4
+    assert len(result.dose_points) == 6
+    assert all(isinstance(point, DosePoint) for point in result.dose_points)
 
 
 def test_pseudoreplication_fixture_is_frozen_and_comparison_reverses_inference() -> None:
-    frame = plate_pseudoreplication_fixture()
-    repeated = plate_pseudoreplication_fixture()
+    frame = synthetic_pseudoreplication_fixture()
+    repeated = synthetic_pseudoreplication_fixture()
     design = design_for(
         frame,
         {"Sample": "sample", "Well": "well", "Arm": "factor", "Abs 450": "signal"},
@@ -432,15 +450,15 @@ def test_pseudoreplication_fixture_is_frozen_and_comparison_reverses_inference()
     assert result.p > 0.05
     assert result.assumptions["icc"] > 0.8
     assert result.n_used == result.alt.n_used == 24
-    assert "n_bio=6" in result.notes
-    assert "n_tech=4" in result.notes
-    assert "unit=subject" in result.notes
-    assert "subjects_per_arm=Vehicle:3;Drug:3" in result.notes
-    assert "unit=well" in result.alt.notes
+    assert result.notes["n_bio"] == "6"
+    assert result.notes["n_tech"] == "4"
+    assert result.notes["unit"] == "subject"
+    assert result.notes["subjects_per_arm"] == "Vehicle:3;Drug:3"
+    assert result.alt.notes["unit"] == "well"
 
 
 def test_pseudoreplication_comparison_is_deterministic() -> None:
-    frame = plate_pseudoreplication_fixture()
+    frame = synthetic_pseudoreplication_fixture()
     design = design_for(
         frame,
         {"Sample": "sample", "Well": "well", "Arm": "factor", "Abs 450": "signal"},
@@ -456,7 +474,7 @@ def test_pseudoreplication_comparison_is_deterministic() -> None:
 
 
 def test_pvalue_line_prints_computed_naive_and_honest_values_side_by_side() -> None:
-    frame = plate_pseudoreplication_fixture()
+    frame = synthetic_pseudoreplication_fixture()
     design = design_for(
         frame,
         {"Sample": "sample", "Well": "well", "Arm": "factor", "Abs 450": "signal"},
@@ -468,3 +486,68 @@ def test_pvalue_line_prints_computed_naive_and_honest_values_side_by_side() -> N
     line = format_pvalue_line(result)
 
     assert line == f"naive p={result.alt.p:.6g} | honest p={result.p:.6g}"
+
+
+def test_stats_are_canonical_json_serializable_with_factual_notes() -> None:
+    frame = pd.DataFrame({"arm": ["control"] * 5 + ["treated"] * 5, "signal": [1, 2, 3, 4, 5, 4, 5, 6, 7, 8]})
+    design = design_for(frame, {"arm": "factor", "signal": "signal"})
+
+    result = select_test(frame, design, "signal")
+    payload = json.loads(to_json(result))
+
+    assert isinstance(result.df, tuple)
+    assert isinstance(result.notes, dict)
+    assert payload["effect_name"] == "cohens_d"
+    assert payload["notes"]["n"] == "10"
+    assert payload["notes"]["shapiro"] == "pass"
+    assert payload["groups"][0]["n"] == 5
+
+
+def test_technical_groups_are_summarized_at_subject_level() -> None:
+    frame = synthetic_pseudoreplication_fixture()
+    design = design_for(
+        frame,
+        {"Sample": "sample", "Well": "well", "Arm": "factor", "Abs 450": "signal"},
+        signal="Abs 450",
+    )
+
+    result = pseudoreplication_comparison(frame, design, "Abs 450")
+
+    assert [group.n for group in result.groups] == [3, 3]
+    assert all(len(group.values) == 3 for group in result.groups)
+    assert all(group.sem == pytest.approx(group.sd / 3**0.5) for group in result.groups)
+
+
+def test_canonical_plate_pseudoreplication_flip_and_contract_roundtrip() -> None:
+    path = Path(__file__).resolve().parents[1] / "data" / "plate_run_07.xlsx"
+    ingest = ingest_file(path)
+    original_records = json.loads(json.dumps(ingest.records))
+
+    design, result = analyze_ingest(ingest, endpoint=24)
+
+    assert ingest.records == original_records
+    assert design.response == "Abs 450"
+    assert design.response_unit is not None
+    assert design.subject_col == "Sample"
+    assert design.replication.level == "technical"
+    assert design.replication.n_bio == 6
+    assert design.replication.n_tech == 4
+    assert design.test_family == "mixedlm"
+    assert result.test == "mixed linear model"
+    assert result.alt is not None
+    assert result.alt.p < 0.01
+    assert result.p > 0.05
+    assert result.n_used == 24
+    assert result.notes["unit"] == "subject"
+    assert result.alt.notes["unit"] == "well"
+    assert "6 subject clusters" in result.notes["df"]
+    assert len(result.plate) == 34
+    assert sum(well.role == "sample" for well in result.plate) == 24
+    assert sum(well.role == "standard" for well in result.plate) == 8
+    assert sum(well.role == "blank" for well in result.plate) == 2
+    serialized_design = to_json(design)
+    serialized_stats = to_json(result)
+    assert to_json(from_dict(Design, json.loads(serialized_design))) == serialized_design
+    assert to_json(from_dict(Stats, json.loads(serialized_stats))) == serialized_stats
+    _, repeated = analyze_ingest(ingest, endpoint=24)
+    assert to_json(repeated) == serialized_stats

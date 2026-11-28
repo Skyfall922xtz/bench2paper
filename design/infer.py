@@ -36,6 +36,15 @@ def _technical_replication(
             counts = groups.groupby(groups.columns.tolist(), dropna=False).size()
             if (counts > 1).any():
                 return well_col, subject_col or well_col
+        if subject_col and subject_col in frame:
+            keys = [frame[subject_col], *[frame[name] for name in factors]]
+            if time_col:
+                keys.append(frame[time_col])
+            groups = pd.concat(keys, axis=1)
+            groups.columns = [f"key_{index}" for index in range(len(keys))]
+            counts = groups.groupby(groups.columns.tolist(), dropna=False).size()
+            if (counts > 1).any():
+                return well_col, subject_col
     return None, subject_col
 
 
@@ -87,6 +96,7 @@ def infer_design(
             technical_col=technical_col,
             n_bio=int(subjects.nunique()),
             n_tech=int(technical_counts.max()),
+            nesting=f"{replication_subject or 'subject'} > {technical_col}",
         )
     else:
         replication = Replication(
@@ -95,6 +105,7 @@ def infer_design(
             technical_col=None,
             n_bio=int(usable[subject_col].nunique()) if subject_col else len(usable),
             n_tech=1,
+            nesting=subject_col or "observation",
         )
 
     if dose_col:
@@ -122,9 +133,12 @@ def infer_design(
     ]
     return Design(
         factors=factors,
+        response=signal,
+        response_unit=by_name[signal].unit,
         time_col=time_col,
         dose_col=dose_col,
         pairing=pairing,
+        subject_col=subject_col,
         blocking=blocking,
         replication=replication,
         test_family=family,

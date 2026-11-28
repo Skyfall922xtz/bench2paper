@@ -13,7 +13,7 @@ from statsmodels.stats.anova import anova_lm
 from statsmodels.stats.multicomp import pairwise_tukeyhsd
 from statsmodels.stats.multitest import multipletests
 
-from contracts import Design, Stats
+from contracts import Comparison, Decision, Design, DosePoint, FourPL, GroupSummary, PlateWell, Stats, Timepoint
 from stats.models import fit_mixed_model
 
 _WELL_ID = re.compile(r"^(?P<subject>.+)-W\d+$", re.IGNORECASE)
@@ -40,6 +40,47 @@ def _clean(frame: pd.DataFrame, design: Design, signal: str) -> pd.DataFrame:
     return clean
 
 
+def _stats(
+    test: str,
+    statistic: float,
+    df: str,
+    p: float,
+    p_adj: float | None,
+    correction: str | None,
+    effect: tuple[str, float],
+    ci: tuple[float, float] | None,
+    assumptions: dict[str, bool | float],
+    n_used: int,
+    notes: list[str],
+) -> Stats:
+    if df == "NA" or df.startswith("normal;"):
+        degrees: tuple[float, ...] = ()
+    else:
+        degrees = tuple(float(part) for part in df.split(","))
+    note_map = dict(item.split("=", 1) for item in notes)
+    decisions = [Decision("stats", "test", test, 1.0)]
+    decisions.extend(
+        Decision("stats", key, "pass" if value else "fail", 1.0)
+        for key, value in assumptions.items()
+        if isinstance(value, bool)
+    )
+    return Stats(
+        test=test,
+        statistic=float(statistic),
+        df=degrees,
+        p=float(p),
+        p_adj=None if p_adj is None else float(p_adj),
+        correction=correction,
+        effect_name=effect[0],
+        effect_size=float(effect[1]),
+        ci=None if ci is None else (float(ci[0]), float(ci[1])),
+        assumptions=assumptions,
+        n_used=n_used,
+        notes=note_map,
+        decisions=decisions,
+    )
+
+
 def _pass(value: float) -> bool:
     return bool(value >= _ALPHA)
 
@@ -50,7 +91,9 @@ def _cohens_d(left: np.ndarray, right: np.ndarray, equal_var: bool = True) -> fl
     else:
         denominator = math.sqrt(left.var(ddof=1) / len(left) + right.var(ddof=1) / len(right))
     if denominator == 0:
-        return 0.0 if left.mean() == right.mean() else math.copysign(math.inf, left.mean() - right.mean())
+        if left.mean() == right.mean():
+            return 0.0
+        raise ValueError("Cohen's d is undefined for zero-variance groups with different means")
     return float((left.mean() - right.mean()) / denominator)
 
 
@@ -111,7 +154,7 @@ def _independent(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
         name = "Mann-Whitney U"
         df = "NA"
         ci = _difference_ci(left, right, False)
-    return Stats(
+    return _stats(
         test=name,
         statistic=float(test.statistic),
         df=df,
@@ -170,8 +213,10 @@ def _paired(frame: pd.DataFrame, design: Design, signal: str, force_nonparametri
         margin = stats.norm.ppf(0.975) * float(np.std(walsh, ddof=1) / math.sqrt(len(walsh)))
         ci = location - margin, location + margin
     denominator = float(differences.std(ddof=1))
-    effect = 0.0 if denominator == 0 and differences.mean() == 0 else float(differences.mean() / denominator)
-    return Stats(name, statistic, df, pvalue, pvalue, None, ("cohens_dz", effect), (float(ci[0]), float(ci[1])), assumptions, len(differences), notes=_notes(design, len(differences), assumptions, None))
+    if denominator == 0 and differences.mean() != 0:
+        raise ValueError("Cohen's dz is undefined for zero-variance differences")
+    effect = 0.0 if denominator == 0 else float(differences.mean() / denominator)
+    return _stats(name, statistic, df, pvalue, pvalue, None, ("cohens_dz", effect), (float(ci[0]), float(ci[1])), assumptions, len(differences), notes=_notes(design, len(differences), assumptions, None))
 
 
 def _groups(frame: pd.DataFrame, design: Design, signal: str) -> list[np.ndarray]:
@@ -230,7 +275,7 @@ def _omnibus(frame: pd.DataFrame, design: Design, signal: str, force_nonparametr
         name = "Kruskal-Wallis"
         df = str(len(groups) - 1)
         ci = _kruskal_ci(groups)
-    return Stats(name, float(result.statistic), df, float(result.pvalue), float(result.pvalue), correction, ("eta_squared", effect), ci, assumptions, n_used, notes=_notes(design, n_used, assumptions, correction)), normal and variance and not force_nonparametric
+    return _stats(name, float(result.statistic), df, float(result.pvalue), float(result.pvalue), correction, ("eta_squared", effect), ci, assumptions, n_used, notes=_notes(design, n_used, assumptions, correction)), normal and variance and not force_nonparametric
 
 
 def _q(name: str) -> str:
@@ -261,7 +306,7 @@ def _two_way(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     }
     effect = float(row["sum_sq"] / (row["sum_sq"] + table.loc["Residual", "sum_sq"]))
     ci = _eta_ci(float(row["F"]), float(row["df"]), float(table.loc["Residual", "df"]), float(table.loc["Residual", "df"] + row["df"] + 1))
-    return Stats(
+    return _stats(
         "two-way ANOVA (interaction)",
         float(row["F"]),
         f"{int(row['df'])},{int(table.loc['Residual', 'df'])}",
@@ -323,10 +368,11 @@ def _repeated(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     ci = fitted.ci[0] / standard_deviation, fitted.ci[1] / standard_deviation
     notes = _notes(design, len(frame), assumptions, None) + [
         f"icc={fitted.icc:.6g}",
+        f"df=normal; {subjects.nunique()} subject clusters",
         "convergence=pass",
         "inference=asymptotic",
     ]
-    return Stats("mixed linear model", fitted.statistic, f"normal; {subjects.nunique()} subject clusters", fitted.p, fitted.p, None, ("cohens_d", effect), ci, assumptions, len(frame), notes=notes)
+    return _stats("mixed linear model", fitted.statistic, f"normal; {subjects.nunique()} subject clusters", fitted.p, fitted.p, None, ("cohens_d", effect), ci, assumptions, len(frame), notes=notes)
 
 
 def _four_pl(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
@@ -334,44 +380,139 @@ def _four_pl(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     if dose_col is None:
         raise ValueError("Dose-response analysis requires a dose column")
     dose = pd.to_numeric(frame[dose_col], errors="raise").to_numpy(dtype=float)
-    signal = frame[signal].to_numpy(dtype=float)
+    signal_values = frame[signal].to_numpy(dtype=float)
     if len(dose) < 5 or np.any(dose < 0) or np.unique(dose).size < 4:
         raise ValueError("Four-parameter logistic regression requires at least four distinct nonnegative doses")
 
     def model(x: np.ndarray, bottom: float, top: float, ec50: float, hill: float) -> np.ndarray:
         return bottom + (top - bottom) / (1 + (x / ec50) ** hill)
 
-    parameters, covariance = optimize.curve_fit(model, dose, signal, p0=(signal.min(), signal.max(), np.median(dose[dose > 0]) if np.any(dose > 0) else 1.0, 1.0), bounds=([-np.inf, 0, 1e-12, 0.01], [np.inf, np.inf, np.inf, 20]), maxfev=100000)
-    residuals = signal - model(dose, *parameters)
+    parameters, covariance = optimize.curve_fit(model, dose, signal_values, p0=(signal_values.min(), signal_values.max(), np.median(dose[dose > 0]) if np.any(dose > 0) else 1.0, 1.0), bounds=([-np.inf, 0, 1e-12, 0.01], [np.inf, np.inf, np.inf, 20]), maxfev=100000)
+    residuals = signal_values - model(dose, *parameters)
     sse = float(np.sum(residuals**2))
-    sst = float(np.sum((signal - signal.mean()) ** 2))
+    sst = float(np.sum((signal_values - signal_values.mean()) ** 2))
     degrees = len(dose) - 4
-    statistic = ((sst - sse) / 3) / (sse / degrees) if sse else math.inf
+    statistic = ((sst - sse) / 3) / (sse / degrees) if sse else float(np.finfo(float).max)
     pvalue = float(stats.f.sf(statistic, 3, degrees))
     ec50 = float(parameters[2])
     margin = stats.t.ppf(0.975, degrees) * math.sqrt(covariance[2, 2]) / ec50
     ci = ec50 * math.exp(-margin), ec50 * math.exp(margin)
     shapiro_p = float(stats.shapiro(residuals).pvalue)
     assumptions: dict[str, bool | float] = {"shapiro_residuals": _pass(shapiro_p), "shapiro_p": shapiro_p}
-    return Stats("four-parameter logistic regression", statistic, f"3,{degrees}", pvalue, pvalue, None, ("ec50", ec50), ci, assumptions, len(dose), notes=_notes(design, len(dose), assumptions, None))
+    result = _stats("four-parameter logistic regression", statistic, f"3,{degrees}", pvalue, pvalue, None, ("ec50", ec50), ci, assumptions, len(dose), notes=_notes(design, len(dose), assumptions, None))
+    sign_change = np.diag([1.0, 1.0, 1.0, -1.0])
+    dose_fit = FourPL(
+        bottom=float(parameters[0]),
+        top=float(parameters[1]),
+        ec50=ec50,
+        hill=-float(parameters[3]),
+        r2=float(1 - sse / sst) if sst else 1.0,
+        ec50_ci=ci,
+        cov=tuple(tuple(float(value) for value in row) for row in sign_change @ covariance @ sign_change),
+    )
+    return replace(result, dose_fit=dose_fit, dose_points=_dose_points(frame, design, signal))
+
+
+def _group_summaries(frame: pd.DataFrame, design: Design, signal: str) -> list[GroupSummary]:
+    if not design.factors:
+        return []
+    factor = next(iter(design.factors))
+    values = frame
+    if design.subject_col:
+        values = frame.groupby([factor, design.subject_col], as_index=False, observed=True)[signal].mean()
+    summaries = []
+    for level in design.factors[factor]:
+        group = values.loc[values[factor].astype(str) == level, signal].to_numpy(dtype=float)
+        if not len(group):
+            continue
+        sd = float(group.std(ddof=1)) if len(group) > 1 else 0.0
+        summaries.append(GroupSummary(label=level, n=len(group), mean=float(group.mean()), sem=sd / math.sqrt(len(group)), sd=sd, values=tuple(float(value) for value in group)))
+    return summaries
+
+
+def _dose_points(frame: pd.DataFrame, design: Design, signal: str) -> list[DosePoint]:
+    if design.dose_col is None:
+        return []
+    points = []
+    for dose, group in frame.groupby(design.dose_col, sort=True):
+        values = group[signal].to_numpy(dtype=float)
+        sd = float(values.std(ddof=1)) if len(values) > 1 else 0.0
+        points.append(DosePoint(dose=float(dose), mean=float(values.mean()), sem=sd / math.sqrt(len(values)), n=len(values), values=tuple(float(value) for value in values)))
+    return points
+
+
+def _plate_wells(frame: pd.DataFrame, design: Design, signal: str) -> list[PlateWell]:
+    well_col = design.replication.technical_col
+    if well_col is None and "Well" in frame:
+        well_col = "Well"
+    if well_col is None or well_col not in frame:
+        return []
+    factor = next(iter(design.factors), None)
+    labels = {label.casefold() for label in design.factors.get(factor, [])} if factor else set()
+    wells = []
+    for _, row in frame.iterrows():
+        well = str(row[well_col])
+        match = re.match(r"^([A-Za-z]+)(\d+)$", well)
+        label = str(row[factor]).casefold() if factor else ""
+        role = "sample"
+        for candidate in ("standard", "blank", "positive", "negative"):
+            if candidate in label or candidate in labels:
+                role = candidate
+                break
+        wells.append(PlateWell(well=well, row=match.group(1) if match else well, col=int(match.group(2)) if match else 0, value=float(row[signal]), role=role))
+    return wells
+
+
+def build_plate_payload(frame: pd.DataFrame, design: Design, signal: str) -> list[PlateWell]:
+    return _plate_wells(frame, design, signal)
+
+
+def _populate_payloads(result: Stats, frame: pd.DataFrame, design: Design, signal: str) -> Stats:
+    timecourse = []
+    if design.time_col:
+        times = list(frame[design.time_col].dropna().unique())
+        try:
+            times.sort(key=float)
+        except (TypeError, ValueError):
+            times.sort(key=str)
+        for time in times:
+            group = frame.loc[frame[design.time_col] == time]
+            timecourse.append(Timepoint(t=float(time), groups=_group_summaries(group, design, signal)))
+    return replace(
+        result,
+        groups=_group_summaries(frame, design, signal),
+        timecourse=timecourse,
+        plate=_plate_wells(frame, design, signal),
+        dose_points=_dose_points(frame, design, signal),
+    )
 
 
 def select_test(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     clean = _clean(frame, design, signal)
     family = design.test_family
-    if family in {"t2"}:
-        return _independent(clean, design, signal)
-    if family in {"paired_t", "wilcoxon"}:
-        return _paired(clean, design, signal, force_nonparametric=family == "wilcoxon")
+    if family == "t2":
+        result = _independent(clean, design, signal)
+    elif family in {"paired_t", "wilcoxon"}:
+        result = _paired(clean, design, signal, force_nonparametric=family == "wilcoxon")
+    elif family in {"anova", "kruskal"}:
+        result = _omnibus(clean, design, signal, force_nonparametric=family == "kruskal")[0]
+    elif family == "anova2":
+        result = _two_way(clean, design, signal)
+    elif family in {"rm_anova", "mixedlm"}:
+        result = _repeated(clean, design, signal)
+    elif family == "4pl":
+        result = _four_pl(clean, design, signal)
+    else:
+        raise ValueError(f"Unsupported test family: {family}")
+    result = _populate_payloads(result, clean, design, signal)
     if family in {"anova", "kruskal"}:
-        return _omnibus(clean, design, signal, force_nonparametric=family == "kruskal")[0]
-    if family == "anova2":
-        return _two_way(clean, design, signal)
-    if family in {"rm_anova", "mixedlm"}:
-        return _repeated(clean, design, signal)
-    if family == "4pl":
-        return _four_pl(clean, design, signal)
-    raise ValueError(f"Unsupported test family: {family}")
+        factor = next(iter(design.factors))
+        labels = design.factors[factor]
+        comparisons = []
+        for contrast, (left, right) in zip(pairwise_tests(clean, design, signal), itertools.combinations(labels, 2), strict=True):
+            comparisons.append(Comparison(a=left, b=right, p=contrast.p, p_adj=contrast.p_adj, test=contrast.test, significant=bool(contrast.p_adj is not None and contrast.p_adj < _ALPHA)))
+        result = replace(result, comparisons=comparisons)
+    return result
 
 
 def pseudoreplication_comparison(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
@@ -386,7 +527,7 @@ def pseudoreplication_comparison(frame: pd.DataFrame, design: Design, signal: st
     right = clean.loc[clean[factor].astype(str) == levels[1], signal].to_numpy(dtype=float)
     naive_test = stats.ttest_ind(right, left, equal_var=False)
     naive_assumptions: dict[str, bool | float] = {"well_level": True, "subject_clusters": False}
-    naive = Stats(
+    naive = _stats(
         test="naive well-level Welch t-test",
         statistic=float(naive_test.statistic),
         df=f"{float(naive_test.df):.6g}",
@@ -400,11 +541,13 @@ def pseudoreplication_comparison(frame: pd.DataFrame, design: Design, signal: st
         notes=_notes(design, len(clean), naive_assumptions, None) + ["unit=well"],
     )
     honest = select_test(clean, design, signal)
+    naive = _populate_payloads(naive, clean, design, signal)
     subjects_per_arm = clean.assign(_subject=_subjects(clean, design)).groupby(factor)["_subject"].nunique()
-    notes = honest.notes + [
-        "unit=subject",
-        "subjects_per_arm=" + ";".join(f"{level}:{int(subjects_per_arm[level])}" for level in levels),
-    ]
+    notes = dict(honest.notes)
+    notes.update(
+        unit="subject",
+        subjects_per_arm=";".join(f"{level}:{int(subjects_per_arm[level])}" for level in levels),
+    )
     return replace(honest, alt=naive, notes=notes)
 
 
@@ -458,5 +601,5 @@ def pairwise_tests(frame: pd.DataFrame, design: Design, signal: str) -> list[Sta
         else:
             margin = stats.norm.ppf(0.975) * math.sqrt(left.var(ddof=1) / len(left) + right.var(ddof=1) / len(right))
             ci = difference - margin, difference + margin
-        results.append(Stats(test_name, float(stats.studentized_range.isf(pvalues[index], len(groups), len(clean) - len(groups))) if parametric else float(statistics[index]), "NA", float(pvalues[index]), float(adjusted[index]), "BH", ("cohens_d", _cohens_d(left, right)), ci, omnibus.assumptions, len(left) + len(right), notes=_notes(design, len(left) + len(right), omnibus.assumptions, "BH")))
+        results.append(_stats(test_name, float(stats.studentized_range.isf(pvalues[index], len(groups), len(clean) - len(groups))) if parametric else float(statistics[index]), "NA", float(pvalues[index]), float(adjusted[index]), "BH", ("cohens_d", _cohens_d(left, right)), ci, omnibus.assumptions, len(left) + len(right), notes=_notes(design, len(left) + len(right), omnibus.assumptions, "BH")))
     return results
