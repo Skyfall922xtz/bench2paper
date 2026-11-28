@@ -14,11 +14,20 @@ from __future__ import annotations
 
 from typing import Any
 
+import matplotlib as mpl
 import numpy as np
 from matplotlib.figure import Figure as MplFigure
 
 from contracts import Design, Figure, Stats
-from viz.themes import Theme, diverging_cmap, get_theme, new_axes, series_colors, style_axes
+from viz.themes import (
+    Theme,
+    diverging_cmap,
+    get_theme,
+    new_figure,
+    series_colors,
+    style_axes,
+    theme_rcparams,
+)
 
 # --------------------------------------------------------------------------- #
 # exact-p formatting (Nature house style)
@@ -209,10 +218,12 @@ _PLOTTERS = {
 # --------------------------------------------------------------------------- #
 def _figure_from_spec(spec: dict, caption: str) -> tuple[Figure, MplFigure]:
     theme = get_theme(spec["template"])
-    fig, ax = new_axes(theme, span=spec.get("span", "single"),
-                       height_mm=spec.get("height_mm"))
-    _PLOTTERS[spec["kind"]](ax, spec["data"], theme)
-    fig.subplots_adjust(left=0.16, right=0.94, top=0.92, bottom=0.16)
+    # Scoped rc_context + OO figure: no pyplot, no global rcParams mutation.
+    with mpl.rc_context(theme_rcparams(theme)):
+        fig, ax = new_figure(theme, span=spec.get("span", "single"),
+                             height_mm=spec.get("height_mm"))
+        _PLOTTERS[spec["kind"]](ax, spec["data"], theme)
+        fig.subplots_adjust(left=0.16, right=0.94, top=0.92, bottom=0.16)
     w_mm = float(fig.get_size_inches()[0] * 25.4)
     h_mm = float(fig.get_size_inches()[1] * 25.4)
     figure = Figure(

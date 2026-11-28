@@ -1,0 +1,124 @@
+"""Figure pipeline orchestration (P3).
+
+``run_figure`` turns one or more (Design, Stats) sources into the full P3
+deliverable: four-format figures, compliance JSON, methods/results text, and a
+reproducibility bundle whose ``reproduce.py`` verifies pixel-buffer hashes.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from matplotlib.figure import Figure as MplFigure
+
+from contracts import Decision, Design, Figure, Report, Stats, to_dict
+from narrative.templates import figure_caption, methods_paragraph, results_draft
+from prov.bundle import build_bundle
+from qc.compliance import all_passed, check_figure, to_jsonable
+from viz import renderers as R
+from viz.export import export_figure, file_sha256
+from viz.themes import Theme
+
+# Render order; a figure is produced only when its data is present.
+_ORDER = ("timecourse", "groups", "heatmap", "dose_response")
+
+
+def _has_data(kind: str, stats: Stats) -> bool:
+    return {
+        "timecourse": bool(stats.timecourse),
+        "groups": bool(stats.groups),
+        "heatmap": bool(stats.plate),
+        "dose_response": bool(stats.dose_points and stats.dose_fit),
+    }[kind]
+
+
+def render_set(design: Design, stats: Stats, theme: Theme,
+               start_index: int = 1) -> list[tuple[Figure, MplFigure]]:
+    out: list[tuple[Figure, MplFigure]] = []
+    idx = start_index
+    for kind in _ORDER:
+        if not _has_data(kind, stats):
+            continue
+        caption = figure_caption(kind, design, stats, idx)
+        figure, mf = R.RENDERERS[kind](design=design, stats=stats, theme=theme,
+                                       figure_id=f"fig{idx}_{kind}", caption=caption)
+        out.append((figure, mf))
+        idx += 1
+    return out
+
+
+def run_figure(
+    sources: list[tuple[Design, Stats]],
+    theme: Theme,
+    out_dir: str | Path,
+    input_hashes: dict[str, str],
+    repo_root: str | Path,
+) -> dict:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fig_dir = out_dir / "figures"
+    fig_dir.mkdir(exist_ok=True)
+
+    figures: list[tuple[Figure, MplFigure]] = []
+    idx = 1
+    for design, stats in sources:
+        rendered = render_set(design, stats, theme, start_index=idx)
+        figures.extend(rendered)
+        idx += len(rendered)
+
+    # export + compliance
+    compliance: list[tuple[str, bool, str]] = []
+    for figure, mf in figures:
+        figure.files = export_figure(mf, fig_dir, figure.id, theme, dpi=figure.dpi)
+        for rule, passed, detail in check_figure(mf, figure, theme):
+            compliance.append((f"{figure.id}:{rule}", passed, detail))
+
+    # narrative
+    methods = " ".join(methods_paragraph(d, s) for d, s in sources)
+    results = " ".join(results_draft(d, s) for d, s in sources)
+    report = Report(methods=methods, results=results,
+                    captions=[f.caption for f, _ in figures],
+                    stats_notes=dict(sources[0][1].notes))
+
+    # decision log (flatten across sources, incl. naive alt)
+    decisions: list[Decision] = []
+    for design, stats in sources:
+        decisions.extend(design.decisions)
+        decisions.extend(stats.decisions)
+        if stats.alt is not None:
+            decisions.extend(stats.alt.decisions)
+
+    bundle = build_bundle(
+        out_dir / "bundle", figures, sources[0][0], sources[0][1], report,
+        compliance, input_hashes, decisions, theme, repo_root,
+    )
+
+    (out_dir / "compliance.json").write_text(
+        json.dumps(to_jsonable(compliance), indent=2), encoding="utf-8"
+    )
+    (out_dir / "methods.txt").write_text(methods + "\n", encoding="utf-8")
+    (out_dir / "results.txt").write_text(results + "\n", encoding="utf-8")
+    (out_dir / "report.json").write_text(
+        json.dumps(to_dict(report), indent=2, sort_keys=True), encoding="utf-8"
+    )
+
+    return {
+        "figures": [f.id for f, _ in figures],
+        "figure_files": {f.id: f.files for f, _ in figures},
+        "compliance_pass": all_passed(compliance),
+        "compliance": to_jsonable(compliance),
+        "bundle_dir": bundle.dir,
+        "reproduce_py": bundle.reproduce_py,
+        "methods": methods,
+        "out_dir": str(out_dir),
+        # Objects for callers that assemble a JobResult (e.g. the run_pipeline seam).
+        "_figures": [f for f, _ in figures],
+        "_report": report,
+        "_bundle": bundle,
+        "_compliance": compliance,
+    }
+
+
+def hashes_for(paths: list[str | Path]) -> dict[str, str]:
+    return {str(p): file_sha256(p) for p in paths if Path(p).exists()}

@@ -7,15 +7,22 @@ House rules baked into every preset:
   * Okabe-Ito colorblind-safe palette.
   * No top / right spines.
   * No grid by default.
-  * Sizes expressed in millimetres; fonts in points; lines in points.
+  * Sizes in millimetres; fonts in points; lines in points.
+
+Thread-safety: figures are built with the object-oriented ``Figure`` +
+``FigureCanvasAgg`` API and a *scoped* ``rc_context`` -- never ``pyplot`` and
+never global ``rcParams`` mutation -- so concurrent jobs cannot race on shared
+matplotlib state and every render is deterministic.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 
 import matplotlib as mpl
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.figure import Figure
 
 # Okabe & Ito (2008) universal-design palette.
 OKABE_ITO: tuple[str, ...] = (
@@ -38,7 +45,7 @@ class Theme:
     single_mm: float
     double_mm: float
     font_family: str
-    sans: tuple[str, ...]
+    fonts: tuple[str, ...]  # font fallback list (sans or serif per font_family)
     base_pt: float
     tick_pt: float
     label_pt: float
@@ -69,7 +76,7 @@ NATURE = Theme(
     single_mm=89.0,
     double_mm=183.0,
     font_family="sans-serif",
-    sans=("Helvetica", "Arial", "DejaVu Sans"),
+    fonts=("Helvetica", "Arial", "DejaVu Sans"),
     base_pt=7.0,
     tick_pt=6.0,
     label_pt=7.0,
@@ -87,7 +94,7 @@ ACS = Theme(
     single_mm=82.5,   # 3.25 in
     double_mm=177.8,  # 7.0 in
     font_family="sans-serif",
-    sans=("Helvetica", "Arial", "DejaVu Sans"),
+    fonts=("Helvetica", "Arial", "DejaVu Sans"),
     base_pt=8.0,
     tick_pt=7.0,
     label_pt=8.0,
@@ -105,7 +112,7 @@ IEEE = Theme(
     single_mm=88.9,   # 3.5 in
     double_mm=181.9,  # 7.16 in
     font_family="serif",
-    sans=("Times New Roman", "DejaVu Serif"),
+    fonts=("Times New Roman", "DejaVu Serif"),
     base_pt=8.0,
     tick_pt=7.0,
     label_pt=8.0,
@@ -128,60 +135,57 @@ def get_theme(name: str) -> Theme:
         raise ValueError(f"unknown template {name!r}; choose from {sorted(PRESETS)}") from None
 
 
-def apply_theme(theme: Theme) -> None:
-    """Set global rcParams so every artist inherits the journal style.
+def theme_rcparams(theme: Theme) -> dict:
+    """rcParams for a *scoped* ``mpl.rc_context`` (no global mutation).
 
     Determinism: a fixed ``svg.hashsalt`` removes random SVG clip-path ids.
     """
-    mpl.rcParams.update(
-        {
-            "font.family": theme.font_family,
-            "font.sans-serif": list(theme.sans),
-            "font.serif": list(theme.sans),
-            "font.size": theme.base_pt,
-            "axes.titlesize": theme.title_pt,
-            "axes.labelsize": theme.label_pt,
-            "xtick.labelsize": theme.tick_pt,
-            "ytick.labelsize": theme.tick_pt,
-            "legend.fontsize": theme.tick_pt,
-            "axes.linewidth": theme.axis_lw,
-            "lines.linewidth": theme.data_lw,
-            "lines.markersize": theme.marker_size,
-            "xtick.major.width": theme.axis_lw,
-            "ytick.major.width": theme.axis_lw,
-            "xtick.major.size": 2.0,
-            "ytick.major.size": 2.0,
-            "axes.spines.top": theme.top_spine,
-            "axes.spines.right": theme.right_spine,
-            "axes.grid": theme.grid,
-            "grid.linewidth": 0.25,
-            "svg.hashsalt": "bench2paper",
-            "savefig.dpi": theme.dpi,
-            "figure.dpi": theme.dpi,
-            "pdf.fonttype": 42,   # editable TrueType, journal-friendly
-            "ps.fonttype": 42,
-            "axes.unicode_minus": False,
-        }
-    )
+    return {
+        "font.family": theme.font_family,
+        "font.sans-serif": list(theme.fonts),
+        "font.serif": list(theme.fonts),
+        "font.size": theme.base_pt,
+        "axes.titlesize": theme.title_pt,
+        "axes.labelsize": theme.label_pt,
+        "xtick.labelsize": theme.tick_pt,
+        "ytick.labelsize": theme.tick_pt,
+        "legend.fontsize": theme.tick_pt,
+        "axes.linewidth": theme.axis_lw,
+        "lines.linewidth": theme.data_lw,
+        "lines.markersize": theme.marker_size,
+        "xtick.major.width": theme.axis_lw,
+        "ytick.major.width": theme.axis_lw,
+        "xtick.major.size": 2.0,
+        "ytick.major.size": 2.0,
+        "axes.spines.top": theme.top_spine,
+        "axes.spines.right": theme.right_spine,
+        "axes.grid": theme.grid,
+        "grid.linewidth": 0.25,
+        "svg.hashsalt": "bench2paper",
+        "savefig.dpi": theme.dpi,
+        "figure.dpi": theme.dpi,
+        "pdf.fonttype": 42,   # editable TrueType, journal-friendly
+        "ps.fonttype": 42,
+        "axes.unicode_minus": False,
+    }
 
 
-def new_axes(theme: Theme, span: str = "single", height_mm: float | None = None):
-    """Create a figure + single axes sized in millimetres at the theme DPI."""
-    import matplotlib.pyplot as plt
+def new_figure(theme: Theme, span: str = "single", height_mm: float | None = None):
+    """OO figure + axes sized in millimetres at the theme DPI.
 
-    apply_theme(theme)
+    No pyplot, no global state: the figure owns its own Agg canvas, so renders
+    are isolated and thread-safe.
+    """
     w_mm = theme.width_mm(span)
     h_mm = height_mm if height_mm is not None else w_mm * 0.72
-    fig, ax = plt.subplots(
-        figsize=(w_mm / MM_PER_INCH, h_mm / MM_PER_INCH),
-        dpi=theme.dpi,
-    )
-    fig.set_dpi(theme.dpi)
+    fig = Figure(figsize=(w_mm / MM_PER_INCH, h_mm / MM_PER_INCH), dpi=theme.dpi)
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111)
     return fig, ax
 
 
 def style_axes(ax, theme: Theme) -> None:
-    """Enforce house rules on an axes (idempotent)."""
+    """Enforce house rules on an axes (idempotent, explicit sizes)."""
     ax.spines["top"].set_visible(theme.top_spine)
     ax.spines["right"].set_visible(theme.right_spine)
     ax.spines["left"].set_linewidth(theme.axis_lw)

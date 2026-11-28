@@ -41,7 +41,9 @@ HERE = Path(__file__).resolve().parent
 
 ARMS = ("Vehicle", "Drug")
 TIMES = (0.0, 2.0, 4.0, 8.0, 24.0)
-N_MICE = 6
+# Converged on P1's canonical plate design (tasks/p1-ingest.md + PM review):
+# 6 mice TOTAL, 3 per arm (between-mouse), 4 technical wells each.
+N_MICE = 3
 N_WELLS = 4
 PLATE_SEED = 20261128
 DOSE_SEED = 4242
@@ -143,10 +145,19 @@ def _find_seed():
     return PLATE_SEED, 0.5, 0.5  # fallback (search always succeeds well before this)
 
 
+# Frozen seed: the first seed (== PLATE_SEED) satisfying naive p<0.005 and
+# honest p>0.05. Cached as a constant so every build is instant and byte-stable;
+# `_find_seed()` remains as a regeneration/verification helper (see tests).
+FROZEN_SEED = PLATE_SEED
+
+
 def build_plate() -> tuple[Design, Stats]:
-    seed, p_honest, p_naive = _find_seed()
+    seed = FROZEN_SEED
     means = _plate_mouse_means(seed)
     wells = _wells_from_means(means, seed)
+    p_honest = float(stats.ttest_ind(means[1, -1], means[0, -1], equal_var=True).pvalue)
+    p_naive = float(stats.ttest_ind(wells[1, -1].ravel(), wells[0, -1].ravel(),
+                                    equal_var=True).pvalue)
 
     # honest two-way ANOVA on mouse means (arm x time)
     anova = _two_way_anova(means, len(ARMS), len(TIMES), N_MICE)
@@ -256,6 +267,9 @@ def _build_plate_wells(seed: int) -> list[PlateWell]:
                 role, val = "positive", 1.20 + rng.normal(0, 0.03)
             elif c in (2, 11):
                 role, val = "blank", 0.02 + rng.normal(0, 0.005)
+            elif c == 3:
+                # standard curve (kept for Z' / QC), 2-fold dilution down the rows
+                role, val = "standard", 1.0 / (2 ** ri) + rng.normal(0, 0.01)
             else:
                 role = "sample"
                 val = 0.5 + 0.04 * ri + 0.02 * c + rng.normal(0, 0.06)
