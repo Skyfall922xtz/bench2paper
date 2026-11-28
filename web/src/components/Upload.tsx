@@ -1,4 +1,4 @@
-import { ArrowRight, Beaker, ChevronDown, FileSpreadsheet, LoaderCircle, UploadCloud, X } from "lucide-react";
+import { ArrowRight, ChevronDown, FileSpreadsheet, LoaderCircle, UploadCloud, X } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 
 import { templates } from "../model";
@@ -72,7 +72,7 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
         <span className="panel-icon"><UploadCloud size={19} /></span>
         <div>
           <h2 id="upload-heading">Source files</h2>
-          <p>Upload instrument exports to start an analysis.</p>
+
         </div>
       </div>
 
@@ -81,10 +81,12 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
         aria-busy={locked}
       >
         <input {...getInputProps({ "aria-label": "Upload instrument files" })} />
-        <div className="dropzone-icon"><FileSpreadsheet size={26} strokeWidth={1.5} /></div>
-        <p className="dropzone-title">{isDragActive ? "Drop files to add them" : "Drop instrument files here"}</p>
+        <FileSpreadsheet className="dropzone-icon" size={23} aria-hidden="true" />
+        <div className="dropzone-copy">
+          <p className="dropzone-title">{isDragActive ? "Release to add files" : "Drop instrument files here"}</p>
+          <p className="formats">CSV, TSV, TXT, XLSX</p>
+        </div>
         <button className="button button-neutral" type="button" onClick={open} disabled={locked}>Browse files</button>
-        <p className="formats">.CSV <span>·</span> .TSV <span>·</span> .TXT <span>·</span> .XLSX</p>
       </div>
 
       {files.length ? (
@@ -132,7 +134,7 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
       </div>
 
       <button type="button" className="text-button demo-button" onClick={onLoadDemo} disabled={locked}>
-        {loadingDemo ? <LoaderCircle size={16} className="spinner" /> : <Beaker size={16} />}
+        {loadingDemo ? <LoaderCircle size={16} className="spinner" aria-hidden="true" /> : null}
         {loadingDemo ? "Loading example files" : "Load example files"}
       </button>
     </section>

@@ -1,4 +1,4 @@
-import { Activity, ArrowUpRight, CheckCircle2, Database, FileStack, Images, ShieldCheck } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { formatCount, latestStageEvents, stages, testFamilyLabels } from "../model";
 import type { DatasetResult, JobSnapshot, Tab } from "../model";
@@ -12,26 +12,23 @@ export function Overview({ files, job, datasets, onTabChange }: {
   const latest = latestStageEvents(job?.events ?? []);
   const complete = stages.filter(({ id }) => latest.get(id)?.status === "complete").length;
   const rows = datasets.reduce((total, dataset) => total + dataset.row_count, 0);
-  const figures = datasets.reduce((total, dataset) => total + (dataset.figures?.length || 1), 0);
   const checks = datasets.flatMap(dataset => dataset.report.compliance);
   const passed = checks.filter(check => check.passed).length;
-  const metrics = [
-    { label: "Source files", value: formatCount(files), detail: "In the upload queue", href: "#sources", icon: FileStack, tone: "mint" },
-    { label: "Pipeline progress", value: `${complete} / ${stages.length}`, detail: "Stages complete", href: "#pipeline", icon: Activity, tone: "blue" },
-    { label: "Observations", value: job?.result ? formatCount(rows) : "—", detail: datasets.length ? `Across ${formatCount(datasets.length)} ${datasets.length === 1 ? "dataset" : "datasets"}` : "Available after analysis", href: "#results", tab: "Data" as const, icon: Database, tone: "violet" },
-    { label: "Figure checks", value: checks.length ? `${passed} / ${checks.length}` : "—", detail: figures ? `${formatCount(figures)} figures generated` : "Available after analysis", href: "#results", tab: "Compliance" as const, icon: ShieldCheck, tone: "amber" },
-  ];
 
   return (
-    <section className="overview-grid" aria-label="Run overview">
-      {metrics.map(({ label, value, detail, href, tab, icon: Icon, tone }) => (
-        <a className={`overview-card tone-${tone}`} href={href} key={label} onClick={tab ? () => onTabChange(tab) : undefined}>
-          <span className="overview-card-top"><span className="metric-icon"><Icon size={17} aria-hidden="true" /></span><ArrowUpRight size={15} aria-hidden="true" /></span>
-          <span className="overview-label">{label}</span>
-          <strong>{value}</strong>
-          <span className="overview-detail">{detail}</span>
-        </a>
-      ))}
+    <section className="run-summary" aria-label="Run overview">
+      <dl className="run-metrics">
+        <div><dt>Files queued</dt><dd>{formatCount(files)}</dd></div>
+        <div><dt>Pipeline stages</dt><dd>{complete} / {stages.length}</dd></div>
+        <div>
+          <dt>Observations</dt>
+          <dd>{job?.result ? formatCount(rows) : "—"}</dd>
+        </div>
+        <div>
+          <dt>{checks.length ? <a href="#results" onClick={() => onTabChange("Compliance")}>Figure checks</a> : "Figure checks"}</dt>
+          <dd>{checks.length ? `${passed} / ${checks.length}` : "—"}</dd>
+        </div>
+      </dl>
     </section>
   );
 }
@@ -43,27 +40,24 @@ export function DatasetShortcuts({ datasets, onSelect }: {
   if (!datasets.length) return null;
 
   return (
-    <section className="dataset-overview" aria-labelledby="dataset-overview-title">
-      <h2 id="dataset-overview-title">Datasets in this run</h2>
-      <div className="dataset-shortcuts">
+    <section className="panel dataset-overview" aria-labelledby="dataset-overview-title">
+      <h2 id="dataset-overview-title">Datasets</h2>
+      <ul className="dataset-register">
         {datasets.map(dataset => {
           const figures = dataset.figures?.length || 1;
           return (
-            <a href="#results" className="dataset-shortcut" key={dataset.filename} onClick={() => onSelect(dataset.filename)}>
-              <span className="metric-icon"><Database size={17} aria-hidden="true" /></span>
-              <div>
-                <strong title={dataset.filename}>{dataset.filename}</strong>
-                <span>{testFamilyLabels[dataset.design.test_family]}</span>
-              </div>
-              <ArrowUpRight size={15} className="dataset-arrow" aria-hidden="true" />
-              <div className="dataset-meta">
-                <span><CheckCircle2 size={13} aria-hidden="true" />{formatCount(dataset.row_count)} rows</span>
-                <span><Images size={13} aria-hidden="true" />{formatCount(figures)} {figures === 1 ? "figure" : "figures"}</span>
-              </div>
-            </a>
+            <li key={dataset.filename}>
+              <a href="#results" className="dataset-shortcut" onClick={() => onSelect(dataset.filename)}>
+                <strong>{dataset.filename}</strong>
+                <span className="dataset-method">{testFamilyLabels[dataset.design.test_family]}</span>
+                <span className="dataset-meta">{formatCount(dataset.row_count)} rows</span>
+                <span className="dataset-meta">{formatCount(figures)} {figures === 1 ? "figure" : "figures"}</span>
+                <ArrowRight size={15} className="dataset-arrow" aria-hidden="true" />
+              </a>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </section>
   );
 }

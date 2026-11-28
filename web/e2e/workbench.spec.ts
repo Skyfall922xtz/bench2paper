@@ -23,11 +23,11 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   await expect(dataset.locator('option')).toHaveCount(3);
 
   const overview = page.getByRole('region', { name: 'Run overview' });
-  await expect(overview.getByRole('link', { name: /pipeline progress/i })).toContainText('7 / 7');
-  await expect(overview.getByRole('link', { name: /observations/i })).toContainText('Across 3 datasets');
+  await expect(overview.getByText('Pipeline stages', { exact: true }).locator('..')).toContainText('7 / 7');
+  await expect(overview.getByText('Observations', { exact: true }).locator('..').locator('dd')).toHaveText(/^\d[\d,]*$/);
   await overview.getByRole('link', { name: /figure checks/i }).click();
   await expect(page.getByRole('tab', { name: 'Compliance' })).toHaveAttribute('aria-selected', 'true');
-  const shortcuts = page.getByRole('region', { name: 'Datasets in this run' });
+  const shortcuts = page.getByRole('region', { name: 'Datasets' });
   await shortcuts.getByRole('link', { name: /qpcr_ct\.csv/i }).click();
   await expect(dataset).toHaveValue('qpcr_ct.csv');
   await shortcuts.getByRole('link', { name: /plate_run_07\.xlsx/i }).click();
@@ -68,7 +68,11 @@ test('analyzes all three examples, renders the six tabs and replays the same res
     page.getByRole('link', { name: 'Reproducibility bundle' }).click(),
   ]);
   expect(archive.suggestedFilename()).toMatch(/\.zip$/);
-  await expect(page.getByRole('link', { name: 'Manifest' })).toBeVisible();
+  const [manifest] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: 'Manifest' }).click(),
+  ]);
+  expect(manifest.suggestedFilename()).toMatch(/\.json$/);
 
   await dataset.selectOption({ label: "qpcr_ct.csv" });
   await page.getByRole('tab', { name: 'Stats' }).click();
@@ -94,13 +98,29 @@ test('analyzes all three examples, renders the six tabs and replays the same res
 test('lets users recover from an unsupported file on a small screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByLabel('Upload instrument files').setInputFiles({
+  const run = page.getByRole('button', { name: 'Run analysis' });
+  await expect(run).toBeDisabled();
+  await page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('link', { name: 'Source files' }).click();
+  await expect(page).toHaveURL(/#sources$/);
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: 'Browse files' }).click(),
+  ]);
+  await chooser.setFiles({
     name: 'unsupported.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('a dataset without an instrument schema\n'),
   });
   await page.getByRole('button', { name: 'Run analysis' }).click();
   await expect(page.getByRole('alert').last()).toContainText(/unsupported|schema|could not|recogniz/i);
-  await expect(page.getByRole('button', { name: 'Run analysis' })).toBeEnabled();
+  await expect(run).toBeEnabled();
+  await page.getByRole('button', { name: 'Dismiss error' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove unsupported.txt' }).click();
+  await expect(run).toBeDisabled();
+  const browse = page.getByRole('button', { name: 'Browse files' });
+  await browse.focus();
+  const [keyboardChooser] = await Promise.all([page.waitForEvent('filechooser'), browse.press('Enter')]);
+  await keyboardChooser.setFiles([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

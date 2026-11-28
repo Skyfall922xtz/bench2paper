@@ -40,7 +40,6 @@ export function Results({ datasets, job, pending, onTemplate, selectedFilename, 
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const dataset = datasets.find(entry => entry.filename === selectedFilename) ?? datasets[0];
 
-
   function switchTab(event: KeyboardEvent<HTMLButtonElement>, tab: Tab) {
     let index = tabs.indexOf(tab);
     switch (event.key) {
@@ -63,7 +62,7 @@ export function Results({ datasets, job, pending, onTemplate, selectedFilename, 
         <span className="panel-icon"><FileChartColumn size={19} /></span>
         <div>
           <h2 id="results-heading">Analysis results</h2>
-          <p>{job?.result ? `${formatCount(datasets.length)} ${datasets.length === 1 ? "dataset" : "datasets"} analyzed` : "Inspect the data, analysis, and exportable outputs."}</p>
+          {job?.result ? <p>{formatCount(datasets.length)} {datasets.length === 1 ? "dataset" : "datasets"}</p> : null}
         </div>
         {job?.result ? <span className="pill source-tag"><span className="pill-dot" />{sourceCopy[job.source]}</span> : null}
       </div>
@@ -120,11 +119,8 @@ export function Results({ datasets, job, pending, onTemplate, selectedFilename, 
         </>
       ) : (
         <div className="empty-results">
-          <FileChartColumn size={28} strokeWidth={1.5} />
           <p>{pending ? "Analysis in progress" : job ? "No results for this run" : "No analysis yet"}</p>
-          <span>{pending ? "Results appear here when the pipeline completes." : job
-            ? "Check the decision log or run the analysis again."
-            : "Upload an instrument export or load the example files to begin."}</span>
+          {!pending && job ? <a href="#decisions">Open the decision log</a> : null}
         </div>
       )}
     </section>

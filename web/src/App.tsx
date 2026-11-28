@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, CircleAlert, FileChartColumn, FlaskConical, Layers3, UploadCloud, X } from "lucide-react";
+import { CircleAlert, FlaskConical, X } from "lucide-react";
 
 import { getDemoFiles } from "./api";
 import { DatasetShortcuts, Overview } from "./components/Overview";
@@ -110,9 +110,9 @@ export function App() {
             <span>bench<span className="wordmark-digit">2</span>paper</span>
           </div>
           <nav className="workspace-nav" aria-label="Workspace sections">
-            <a href="#sources"><UploadCloud size={15} aria-hidden="true" /> Sources</a>
-            <a href="#pipeline"><Activity size={15} aria-hidden="true" /> Pipeline</a>
-            <a href="#results"><FileChartColumn size={15} aria-hidden="true" /> Results</a>
+            <a href="#sources">Source files</a>
+            <a href="#pipeline">Pipeline</a>
+            <a href="#results">Results</a>
           </nav>
           <div className={`pill api-chip api-${apiState}`} role="status">
             <span className="pill-dot" /> {apiLabels[apiState]}
@@ -122,13 +122,7 @@ export function App() {
 
       <main id="workspace" className="workspace">
         <section className="workspace-intro" aria-labelledby="workspace-title">
-          <div>
-            <h1 id="workspace-title">Analysis workspace</h1>
-            <p>From instrument exports to statistics, publication figures, and a reproducible record of every decision.</p>
-          </div>
-          <a className="button overview-action" href={datasets.length ? "#results" : "#sources"}>
-            <Layers3 size={17} aria-hidden="true" /> {datasets.length ? "Explore results" : "Add source files"}
-          </a>
+          <h1 id="workspace-title">Analysis workspace</h1>
         </section>
 
         <Overview files={files.length} job={job} datasets={datasets} onTabChange={setActiveTab} />

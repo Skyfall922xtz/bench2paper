@@ -69,12 +69,11 @@ export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
     return (!selectedStage || entry.stage === selectedStage) && (!search || text.toLowerCase().includes(search));
   });
   return (
-    <section className="panel decision-panel" aria-labelledby="decision-heading">
+    <section id="decisions" className="panel decision-panel" aria-labelledby="decision-heading">
       <div className="panel-heading">
         <span className="panel-icon"><ListFilter size={19} /></span>
         <div>
           <h2 id="decision-heading">Decision log</h2>
-          <p>Assumptions, transformations, and confidence</p>
         </div>
         <span className="count-tag">{visibleEntries.length === entries.length ? `${entries.length} entries` : `${visibleEntries.length} of ${entries.length}`}</span>
       </div>
