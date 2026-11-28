@@ -68,24 +68,30 @@ def run_figure(
 
     figures: list[tuple[Figure, MplFigure]] = []
     idx = 1
-    for design, stats in sources:
+    for dataset, (design, stats) in enumerate(sources):
         rendered = render_set(design, stats, theme, start_index=idx)
+        for figure, _ in rendered:
+            figure.spec["dataset"] = dataset  # which input produced this figure
         figures.extend(rendered)
         idx += len(rendered)
 
     compliance: list[tuple[str, bool, str]] = []
     for figure, mf in figures:
+        # Export first so compliance audits the artifact that is actually written.
         figure.files = export_figure(mf, fig_dir, figure.id, theme, dpi=figure.dpi)
         for rule, passed, detail in check_figure(mf, figure, theme):
             compliance.append((f"{figure.id}:{rule}", passed, detail))
 
     methods = " ".join(methods_paragraph(d, s) for d, s in sources)
     results = " ".join(results_draft(d, s) for d, s in sources)
+    # Every dataset's hand-off notes, namespaced when more than one was rendered.
+    notes = {(f"dataset{i}:{k}" if len(sources) > 1 else k): v
+             for i, (_, s) in enumerate(sources) for k, v in s.notes.items()}
     report = Report(methods=methods, results=results,
                     captions=[f.caption for f, _ in figures],
                     compliance=[ComplianceCheck(rule=r, passed=p, detail=d)
                                 for r, p, d in compliance],
-                    stats_notes=dict(sources[0][1].notes))
+                    stats_notes=notes)
 
     decisions: list[Decision] = []
     for design, stats in sources:
@@ -96,7 +102,7 @@ def run_figure(
 
     bundle = build_bundle(
         out_dir / "bundle", figures, sources[0][0], sources[0][1], report,
-        compliance, input_hashes, decisions, theme, repo_root,
+        compliance, input_hashes, decisions, theme, repo_root, sources=sources,
     )
 
     (out_dir / "compliance.json").write_text(
@@ -126,3 +132,26 @@ def run_figure(
 
 def hashes_for(paths: list[str | Path]) -> dict[str, str]:
     return {str(p): file_sha256(p) for p in paths if Path(p).exists()}
+
+
+def source_from_instrument(path: str | Path) -> tuple[Design, Stats]:
+    """Canonical vertical slice for one instrument file: P1 ``ingest_file`` ->
+    P2 ``analyze_ingest`` -> ``(Design, Stats)``.  P3 computes no statistics of
+    its own, so this path and the app's runner report the same honest numbers.
+
+    Raises ``ValueError`` when ingest yields no signal column; ingest errors
+    propagate (the CLI maps them to exit code 2).
+    """
+    from dataclasses import replace
+
+    from ingest import ingest_file
+    from pipeline.run import _analysis_config
+    from stats.engine import analyze_ingest
+
+    path = Path(path)
+    ing = ingest_file(path)
+    if not any(c.role == "signal" for c in ing.columns):
+        raise ValueError(f"{path.name}: ingest yielded no signal column")
+    # P4's canonical analysis options (e.g. the plate endpoint).
+    options = _analysis_config(replace(ing, path=path.name), {})
+    return analyze_ingest(ing, endpoint=options.get("endpoint"))

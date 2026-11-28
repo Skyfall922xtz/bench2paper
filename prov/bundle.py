@@ -141,7 +141,11 @@ def build_bundle(
     decisions: list[Decision],
     theme: Theme,
     repo_root: str | Path,
+    sources: list[tuple[Design, Stats]] | None = None,
 ) -> Bundle:
+    """``sources`` lists every (Design, Stats) rendered into ``figures``; a figure
+    belongs to dataset ``spec["dataset"]`` (0 when untagged).  The positional
+    ``design``/``stats`` stay for the single-dataset publication seam."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     fig_dir = out_dir / "figures"
@@ -169,12 +173,23 @@ def build_bundle(
         figure_hashes[figure.id] = figure.buffer_sha256
         fig_dicts.append(to_dict(figure))
 
+    datasets = list(sources) if sources else [(design, stats)]
     manifest = {
         "schema": 1,
         "template": theme.name,
         "repo_root": str(Path(repo_root).resolve()),
         "versions": _versions(),
         "figures": fig_dicts,
+        # Every dataset that was rendered, each with the figures it produced.
+        "datasets": [
+            {
+                "design": to_dict(dsn),
+                "stats": to_dict(stt),
+                "figures": [f["id"] for f in fig_dicts if f["spec"].get("dataset", 0) == i],
+            }
+            for i, (dsn, stt) in enumerate(datasets)
+        ],
+        # Kept for readers of the single-dataset manifest.
         "design": to_dict(design),
         "stats": to_dict(stats),
         "report": to_dict(report),

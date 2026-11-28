@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import itertools
 import re
+from pathlib import Path
 
 import numpy as np
 from matplotlib.collections import PolyCollection
@@ -25,9 +26,11 @@ from matplotlib.container import ErrorbarContainer
 from matplotlib.figure import Figure as MplFigure
 from matplotlib.patches import Patch
 from matplotlib.text import Text
+from PIL import Image
 
 from contracts import Figure
-from viz.themes import Theme
+from viz.export import export_geometry
+from viz.themes import MM_PER_INCH, Theme
 
 # Machado, Oliveira & Fernandes (2009) dichromacy matrices, severity 1.0,
 # applied in *linear* RGB.
@@ -50,8 +53,30 @@ MACHADO = {
 }
 
 _CVD_MIN_DISTANCE = 0.10
-_ERROR_TOKENS = ("sem", "ci", "iqr", "whisker", "sd", "confidence", "error")
+# An error bar must be *defined*, not merely echoed by a substring ("ci" also
+# matches "circadian", "sem" matches "assembly").  Point plots must state an
+# dispersion term; box plots must state how the box/whiskers are built.
+_POINT_ERROR = re.compile(
+    r"±\s*(?:sem|s\.?e\.?m\.?|sd|s\.?d\.?|std\.?\s*dev\.?|95\s*%\s*ci|95\s*%\s*confidence)"
+    r"|95\s*%\s*(?:confidence\s+interval|ci)"
+    r"|standard\s+(?:error|deviation)"
+    r"|error\s+bars?"
+)
+_BOX_ERROR = re.compile(r"interquartile\s+range|\biqr\b|whiskers?|\bboxes\b|\bboxplots?\b")
 _NEEDS_ERROR = {"line", "box", "4pl"}
+
+
+def error_defined(caption_lower: str, kind: str) -> bool:
+    """Whether the caption defines the dispersion the figure draws."""
+    pattern = _BOX_ERROR if kind == "box" else _POINT_ERROR
+    return bool(pattern.search(caption_lower))
+
+
+def declares_unit(label: str, unit: str) -> bool:
+    """True only when the unit is stated inside the label's parentheses
+    ("Abs 450 (AU)").  Other parenthesised text is not a unit."""
+    m = re.search(r"\(([^()]*)\)\s*$", label.strip())
+    return bool(m) and unit.strip().lower() in m.group(1).lower()
 
 
 # --------------------------------------------------------------------------- #
@@ -101,7 +126,10 @@ def _error_present(fig: MplFigure, kind: str) -> bool:
     if kind not in _NEEDS_ERROR:
         return True
     for ax in fig.axes:
-        if kind == "line" and any(isinstance(c, PolyCollection) for c in ax.collections):
+        if kind == "line" and (
+            any(isinstance(c, PolyCollection) for c in ax.collections)  # SEM band
+            or any(isinstance(c, ErrorbarContainer) for c in ax.containers)  # single time point
+        ):
             return True
         if kind == "4pl" and (
             any(isinstance(c, ErrorbarContainer) for c in ax.containers)
@@ -120,6 +148,30 @@ def _series_colors(fig: MplFigure, figure: Figure) -> list[str]:
     if k:
         return list(figure.spec.get("palette", []))[:k]
     return []
+
+
+# "n = 3" / "n = 3–8"; the look-behind stops words like "concentration = 5".
+_N_RE = re.compile(r"(?<![a-z])n\s*=\s*(\d+)(?:\s*[–-]\s*(\d+))?")
+_RANGE_WORDS = ("biological", "technical", "replicate")
+
+
+def _plotted_n(spec: dict) -> tuple[int, int] | None:
+    """(min, max) per-group replicate counts recorded in the figure spec."""
+    ns = spec.get("replicate_n")
+    if not ns:
+        data = spec.get("data", {})
+        key = {"box": "groups", "line": "series", "4pl": "points"}.get(spec.get("kind"))
+        if spec.get("kind") == "heatmap":
+            ns = [len(data.get("wells", []))]
+        elif key:
+            ns = [item["n"] for item in data.get(key, []) if isinstance(item.get("n"), int)]
+    if not ns:
+        return None
+    return int(min(ns)), int(max(ns))
+
+
+def _range_text(lo: int, hi: int) -> str:
+    return str(lo) if lo == hi else f"{lo}–{hi}"
 
 
 # --------------------------------------------------------------------------- #
@@ -141,14 +193,14 @@ def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[tuple[str
     add("min_font_pt", min_pt >= theme.min_font_pt - 1e-6,
         f"smallest text {min_pt:.2f}pt (limit {theme.min_font_pt:.1f}pt)")
 
-    # 2. axis units present (where the design declares a unit)
+    # 2. axis units present: the declared unit must sit inside the label's parentheses
     units = spec.get("units", {})
     ax = fig.axes[0]
     unit_ok, unit_detail = True, []
     for axis, label_txt in (("x", ax.get_xlabel()), ("y", ax.get_ylabel())):
-        u = units.get(axis)
+        u = (units.get(axis) or "").strip()
         if u:
-            present = (u in label_txt) or ("(" in label_txt and ")" in label_txt)
+            present = declares_unit(label_txt, u)
             unit_ok &= present
             unit_detail.append(f"{axis}:'{label_txt}' unit={u}")
         elif figure.kind != "heatmap" and axis == "y":
@@ -156,25 +208,54 @@ def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[tuple[str
             unit_detail.append(f"{axis}:'{label_txt}'")
     add("axis_units", unit_ok, "; ".join(unit_detail) or "no units required")
 
-    # 3. error bars present and defined in caption
+    # 3. error bars present and defined in the caption
     if figure.kind in _NEEDS_ERROR:
         present = _error_present(fig, figure.kind)
-        defined = any(tok in cap_low for tok in _ERROR_TOKENS)
+        defined = error_defined(cap_low, figure.kind)
         add("error_bars", present and defined,
             f"artists_present={present}, caption_defines_error={defined}")
     else:
         add("error_bars", True, "n/a (heatmap shows z-scores)")
 
     # 4. n and replicate type stated
-    n_ok = bool(re.search(r"n\s*=\s*\d+", cap_low))
-    rep_ok = any(w in cap_low for w in ("biological", "technical", "replicate"))
+    n_match = _N_RE.search(cap_low)
+    n_ok = n_match is not None
+    rep_ok = (any(w in cap_low for w in _RANGE_WORDS)
+              or (figure.kind == "heatmap" and "well" in cap_low))
     add("n_and_replicate", n_ok and rep_ok,
         f"n_stated={n_ok}, replicate_type_stated={rep_ok}")
 
-    # 5. figure width in mm
+    # 4b. the stated n must be the n that is actually plotted (``Stats.n_used``
+    # counts observations; printing it as the replicate n is the pseudo-replication
+    # lie this product exists to prevent).
+    plotted = _plotted_n(spec)
+    if plotted is None:
+        add("caption_n_matches_payload", True, "no plotted replicate count in spec")
+    elif n_match is None:
+        add("caption_n_matches_payload", False, "caption states no n")
+    else:
+        lo = int(n_match.group(1))
+        hi = int(n_match.group(2) or n_match.group(1))
+        add("caption_n_matches_payload", (lo, hi) == plotted,
+            f"caption n = {_range_text(lo, hi)}; plotted n = {_range_text(*plotted)}")
+
+    # 5. width of the artifact that is actually exported (post-crop).  The
+    # uncropped canvas is wider than a tight-cropped file, so auditing it would
+    # certify an 89 mm figure that ships at ~80 mm.
     target = theme.width_mm(spec.get("span", "single"))
-    actual = float(fig.get_size_inches()[0] * 25.4)
-    add("width_mm", abs(actual - target) <= 0.5, f"{actual:.1f}mm (target {target:.1f}mm)")
+    geometry = export_geometry(fig, theme)
+    width_mm = geometry["width_mm"]
+    detail = f"export box {width_mm:.2f}mm (target {target:.1f}mm)"
+    png = (figure.files or {}).get("png")
+    if png and Path(png).exists():
+        with Image.open(png) as im:
+            dpi = im.info.get("dpi", (fig.dpi, fig.dpi))[0] or fig.dpi
+            width_mm = im.width / float(dpi) * MM_PER_INCH
+        detail = f"exported PNG {im.width}px = {width_mm:.2f}mm (target {target:.1f}mm)"
+    if geometry["overflows_width"]:
+        detail += (f"; artists span {geometry['tight_width_mm']:.1f}mm and exceed the "
+                   f"{geometry['designed_width_mm']:.1f}mm canvas")
+    add("width_mm", abs(width_mm - target) <= 0.5 and not geometry["overflows_width"], detail)
 
     # 6. DPI
     add("dpi", fig.dpi >= 600, f"{fig.dpi:.0f} dpi (limit 600)")
