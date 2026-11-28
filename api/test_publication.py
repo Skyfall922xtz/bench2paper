@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from contracts import Bundle, Decision, Design, Figure, GroupSummary, Replication, Report, Stats
+from contracts import Bundle, ComplianceCheck, Decision, Design, Figure, GroupSummary, Replication, Report, Stats
 from pipeline import publication
 from pipeline.publication import P3Stages, PublicationUnavailable
 
@@ -40,14 +40,14 @@ def seam(monkeypatch):
     def check(rendered, figure, theme):
         assert (rendered, theme) == (handle, "nature")
         calls.append("compliance")
-        return [("Check", True, "Actual figure checked")]
+        return [ComplianceCheck("Check", True, "Actual figure checked")]
 
     def report(*args):
         return Report("Methods", "Results", ["Caption"])
 
     modules = {
         "viz.themes": SimpleNamespace(get_theme=lambda template: template),
-        "viz.renderers": SimpleNamespace(RENDERERS={"groups": render}),
+        "viz.renderers": SimpleNamespace(RENDERERS={"box": render}),
         "qc.compliance": SimpleNamespace(check_figure=check),
         "narrative.templates": SimpleNamespace(figure_caption=lambda *args: "Caption", build_report=report),
         "prov.bundle": SimpleNamespace(),
@@ -81,7 +81,7 @@ def test_p3_bundle_is_the_only_figure_export_and_publishes_relative_paths(seam, 
         assert out_dir == output / "p3"
         assert actual_design is design and actual_stats is stats
         assert report.captions == ["Caption"]
-        assert checks == [("dataset-01-figure-01 · Check", True, "Actual figure checked")]
+        assert checks == [ComplianceCheck("dataset-01-figure-01 · Check", True, "Actual figure checked")]
         assert inputs == _INPUTS and decisions == [decision]
         assert theme == "nature" and (repo_root / "contracts.py").is_file()
         return _receipt(out_dir, figures, inputs, decisions)
