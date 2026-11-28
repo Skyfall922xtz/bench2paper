@@ -203,7 +203,7 @@ def _wilcoxon_location_ci(differences: np.ndarray) -> tuple[float, float]:
                 critical = float(value)
             else:
                 break
-        count = int(math.ceil(critical)) if critical is not None else 1
+        count = max(1, int(math.ceil(critical))) if critical is not None else 1
     else:
         count = len(nonzero)
         mean = count * (count + 1) / 4
@@ -213,7 +213,10 @@ def _wilcoxon_location_ci(differences: np.ndarray) -> tuple[float, float]:
     if count * 2 >= len(walsh):
         location = float(np.median(walsh))
         return location, location
-    return float(walsh[count - 1]), float(walsh[-count])
+    lower, upper = float(walsh[count - 1]), float(walsh[-count])
+    if lower > upper:
+        raise ValueError(f"Invalid Hodges-Lehmann interval: ({lower}, {upper})")
+    return lower, upper
 
 
 def _paired(frame: pd.DataFrame, design: Design, signal: str, force_nonparametric: bool = False) -> Stats:
@@ -311,7 +314,7 @@ def _omnibus(frame: pd.DataFrame, design: Design, signal: str, force_nonparametr
         effect = float(between / total)
         name = "one-way ANOVA"
         df = f"{len(groups) - 1},{n_used - len(groups)}"
-        ci = _eta_ci(float(result.statistic), len(groups) - 1, n_used - len(groups), n_used - len(groups))
+        ci = _eta_ci(float(result.statistic), len(groups) - 1, n_used - len(groups), n_used)
     else:
         result = stats.kruskal(*groups)
         effect = float(result.statistic / (n_used - 1))
@@ -542,6 +545,11 @@ def _populate_payloads(result: Stats, frame: pd.DataFrame, design: Design, signa
 def select_test(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     clean = _clean(frame, design, signal)
     family = design.test_family
+    if not design.factors and family in {"t2", "paired_t", "wilcoxon", "anova", "kruskal", "anova2"}:
+        raise ValueError(
+            "Unsupported design: zero-factor time-series trace has no group comparison; "
+            "select a signal with a categorical factor or use trace visualization."
+        )
     if family == "t2":
         result = _independent(clean, design, signal)
     elif family in {"paired_t", "wilcoxon"}:
