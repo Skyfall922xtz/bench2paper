@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import math
 import re
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -236,6 +237,11 @@ def _q(name: str) -> str:
     return 'Q("' + name.replace("\\", "\\\\").replace('"', '\\"') + '")'
 
 
+def _c(name: str, reference: object) -> str:
+    literal = '"' + str(reference).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return f"C({_q(name)}, Treatment(reference={literal}))"
+
+
 def _two_way(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     first, second = list(design.factors)[:2]
     formula = f"{_q(signal)} ~ C({_q(first)}) * C({_q(second)})"
@@ -282,26 +288,31 @@ def _subjects(frame: pd.DataFrame, design: Design) -> pd.Series:
 
 
 def _repeated(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
+    categorical = [*design.factors, *[name for name in (design.time_col, design.blocking) if name]]
+    model_frame = frame.copy()
+    for name in categorical:
+        model_frame[name] = model_frame[name].astype(str)
     terms = []
+    time_levels: list[str] = []
     if design.time_col:
-        terms.append(f"C({_q(design.time_col)})")
-    terms.extend(f"C({_q(name)})" for name in design.factors)
+        time_levels = list(dict.fromkeys(model_frame[design.time_col]))
+        terms.append(_c(design.time_col, time_levels[0]))
+    terms.extend(_c(name, design.factors[name][0]) for name in design.factors)
     if design.blocking:
-        terms.append(f"C({_q(design.blocking)})")
+        block_levels = list(dict.fromkeys(model_frame[design.blocking]))
+        terms.append(_c(design.blocking, block_levels[0]))
     formula = f"{_q(signal)} ~ " + " * ".join(terms)
     effect_term = None
     for name in design.factors:
-        for level in design.factors[name][1:]:
-            candidate = f"C({_q(name)})[T.{level}]"
-            effect_term = candidate
+        if len(design.factors[name]) > 1:
+            effect_term = f"{_c(name, design.factors[name][0])}[T.{design.factors[name][1]}]"
             break
-        if effect_term:
-            break
-    if effect_term is None and design.time_col:
-        effect_term = f"C({_q(design.time_col)})[T.{design.factors.get(design.time_col, sorted(frame[design.time_col].astype(str).unique()))[-1]}]"
+    if effect_term is None and len(time_levels) > 1:
+        effect_term = f"{_c(design.time_col, time_levels[0])}[T.{time_levels[-1]}]"
     if effect_term is None:
         raise ValueError("Repeated analysis requires a between-subject or time effect")
-    fitted = fit_mixed_model(frame, signal, _subjects(frame, design), formula, effect_term)
+    subjects = _subjects(model_frame, design)
+    fitted = fit_mixed_model(model_frame, signal, subjects, formula, effect_term)
     assumptions: dict[str, bool | float] = {
         "icc": fitted.icc,
         "shapiro_residuals": _pass(fitted.residual_shapiro_p),
@@ -315,7 +326,7 @@ def _repeated(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
         "convergence=pass",
         "inference=asymptotic",
     ]
-    return Stats("mixed linear model", fitted.statistic, f"normal; {_subjects(frame, design).nunique()} subject clusters", fitted.p, fitted.p, None, ("cohens_d", effect), ci, assumptions, len(frame), notes=notes)
+    return Stats("mixed linear model", fitted.statistic, f"normal; {subjects.nunique()} subject clusters", fitted.p, fitted.p, None, ("cohens_d", effect), ci, assumptions, len(frame), notes=notes)
 
 
 def _four_pl(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
@@ -361,6 +372,40 @@ def select_test(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     if family == "4pl":
         return _four_pl(clean, design, signal)
     raise ValueError(f"Unsupported test family: {family}")
+
+
+def pseudoreplication_comparison(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
+    clean = _clean(frame, design, signal)
+    if design.test_family != "mixedlm" or len(design.factors) != 1:
+        raise ValueError("Pseudoreplication comparison requires one between-subject factor and technical replication")
+    factor = next(iter(design.factors))
+    levels = design.factors[factor]
+    if len(levels) != 2:
+        raise ValueError("Pseudoreplication comparison requires exactly two arms")
+    left = clean.loc[clean[factor].astype(str) == levels[0], signal].to_numpy(dtype=float)
+    right = clean.loc[clean[factor].astype(str) == levels[1], signal].to_numpy(dtype=float)
+    naive_test = stats.ttest_ind(right, left, equal_var=False)
+    naive_assumptions: dict[str, bool | float] = {"well_level": True, "subject_clusters": False}
+    naive = Stats(
+        test="naive well-level Welch t-test",
+        statistic=float(naive_test.statistic),
+        df=f"{float(naive_test.df):.6g}",
+        p=float(naive_test.pvalue),
+        p_adj=float(naive_test.pvalue),
+        correction=None,
+        effect=("cohens_d", _cohens_d(right, left, equal_var=False)),
+        ci=_difference_ci(right, left, equal_var=False),
+        assumptions=naive_assumptions,
+        n_used=len(clean),
+        notes=_notes(design, len(clean), naive_assumptions, None) + ["unit=well"],
+    )
+    honest = select_test(clean, design, signal)
+    subjects_per_arm = clean.assign(_subject=_subjects(clean, design)).groupby(factor)["_subject"].nunique()
+    notes = honest.notes + [
+        "unit=subject",
+        "subjects_per_arm=" + ";".join(f"{level}:{int(subjects_per_arm[level])}" for level in levels),
+    ]
+    return replace(honest, alt=naive, notes=notes)
 
 
 def _dunn(left: np.ndarray, right: np.ndarray, all_values: np.ndarray) -> tuple[float, float]:

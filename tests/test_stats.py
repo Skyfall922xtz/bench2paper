@@ -6,7 +6,9 @@ import pytest
 
 from contracts import Column, Design
 from design.infer import infer_design
-from stats.selector import bh_adjust, pairwise_tests, select_test
+from stats.fixtures import plate_pseudoreplication_fixture
+from stats.selector import bh_adjust, pairwise_tests, pseudoreplication_comparison, select_test
+from stats.report import format_pvalue_line
 
 
 def column(name: str, role: str) -> Column:
@@ -405,3 +407,64 @@ def test_selector_four_parameter_logistic_dose_response() -> None:
     assert result.effect[1] == pytest.approx(9.86530223)
     assert result.ci == pytest.approx((9.17515821, 10.60735802))
     assert result.assumptions["shapiro_residuals"] is True
+
+
+def test_pseudoreplication_fixture_is_frozen_and_comparison_reverses_inference() -> None:
+    frame = plate_pseudoreplication_fixture()
+    repeated = plate_pseudoreplication_fixture()
+    design = design_for(
+        frame,
+        {"Sample": "sample", "Well": "well", "Arm": "factor", "Abs 450": "signal"},
+        signal="Abs 450",
+    )
+
+    result = pseudoreplication_comparison(frame, design, "Abs 450")
+
+    pd.testing.assert_frame_equal(frame, repeated)
+    assert len(frame) == 24
+    assert frame["Sample"].nunique() == 6
+    assert frame.groupby("Arm")["Sample"].nunique().to_dict() == {"Vehicle": 3, "Drug": 3}
+    assert design.test_family == "mixedlm"
+    assert result.test == "mixed linear model"
+    assert result.alt is not None
+    assert result.alt.test == "naive well-level Welch t-test"
+    assert result.alt.p < 0.005
+    assert result.p > 0.05
+    assert result.assumptions["icc"] > 0.8
+    assert result.n_used == result.alt.n_used == 24
+    assert "n_bio=6" in result.notes
+    assert "n_tech=4" in result.notes
+    assert "unit=subject" in result.notes
+    assert "subjects_per_arm=Vehicle:3;Drug:3" in result.notes
+    assert "unit=well" in result.alt.notes
+
+
+def test_pseudoreplication_comparison_is_deterministic() -> None:
+    frame = plate_pseudoreplication_fixture()
+    design = design_for(
+        frame,
+        {"Sample": "sample", "Well": "well", "Arm": "factor", "Abs 450": "signal"},
+        signal="Abs 450",
+    )
+
+    first = pseudoreplication_comparison(frame, design, "Abs 450")
+    second = pseudoreplication_comparison(frame, design, "Abs 450")
+
+    assert first.p == second.p
+    assert first.alt is not None and second.alt is not None
+    assert first.alt.p == second.alt.p
+
+
+def test_pvalue_line_prints_computed_naive_and_honest_values_side_by_side() -> None:
+    frame = plate_pseudoreplication_fixture()
+    design = design_for(
+        frame,
+        {"Sample": "sample", "Well": "well", "Arm": "factor", "Abs 450": "signal"},
+        signal="Abs 450",
+    )
+    result = pseudoreplication_comparison(frame, design, "Abs 450")
+    assert result.alt is not None
+
+    line = format_pvalue_line(result)
+
+    assert line == f"naive p={result.alt.p:.6g} | honest p={result.p:.6g}"
