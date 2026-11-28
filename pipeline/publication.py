@@ -95,8 +95,10 @@ class P3Stages:
                     figure, rendered = renderers.RENDERERS[kind](plot_stats, design, theme, figure_id=figure_id, caption=caption)
                 except (AttributeError, KeyError, TypeError) as error:
                     raise PublicationUnavailable(f"P3 could not render the canonical {kind} result: {error}") from error
-                if not isinstance(figure, Figure) or not figure.spec:
+                if not isinstance(figure, Figure) or not isinstance(figure.spec, dict) or not figure.spec:
                     raise PublicationUnavailable("The P3 renderer did not return a canonical Figure with a reusable spec.")
+                if figure.kind != kind or figure.spec.get("kind") != kind:
+                    raise PublicationUnavailable(f"The P3 renderer must return {kind!r} in both the Figure and its render spec.")
                 if kind == "heatmap" and plot_stats.plate[0].plate:
                     figure.spec.setdefault("title", f"Plate {plot_stats.plate[0].plate}")
                 results = checks.check_figure(rendered, figure, theme)

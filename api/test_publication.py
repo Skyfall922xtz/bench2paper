@@ -35,7 +35,7 @@ def seam(monkeypatch):
     def render(actual_stats, actual_design, theme, *, figure_id, caption):
         assert (actual_stats, actual_design, theme) == (stats, design, "nature")
         calls.append("render")
-        return Figure(figure_id, "box", "nature", 89, 64, 600, caption, {"kind": "groups"}), handle
+        return Figure(figure_id, "box", "nature", 89, 64, 600, caption, {"kind": "box"}), handle
 
     def check(rendered, figure, theme):
         assert (rendered, theme) == (handle, "nature")
@@ -96,6 +96,7 @@ def test_p3_bundle_is_the_only_figure_export_and_publishes_relative_paths(seam, 
     assert calls == ["render", "compliance", "bundle", "clear"]
     assert result.rendered == []
     figure = result.figures[0]
+    assert figure.kind == figure.spec["kind"] == "box"
     assert figure.buffer_sha256 == receipt.figure_hashes[figure.id] == _DIGEST
     assert set(figure.files) == {"png", "svg", "pdf", "tiff"}
     assert all(path.startswith("dataset-01/p3/figures/") and (tmp_path / path).is_file() for path in figure.files.values())
@@ -136,3 +137,19 @@ def test_missing_provenance_package_has_actionable_error(monkeypatch):
     monkeypatch.setattr(publication, "import_module", import_missing)
     with pytest.raises(PublicationUnavailable, match=r"canonical P3 package \(prov\.bundle\)"):
         publication._module("prov.bundle")
+
+
+@pytest.mark.parametrize(("figure_kind", "spec_kind"), [("line", "box"), ("box", "groups")])
+def test_renderer_kind_must_match_the_render_spec(seam, tmp_path, figure_kind, spec_kind):
+    design, stats, _, _, modules = seam
+    render = modules["viz.renderers"].RENDERERS["box"]
+
+    def mismatched(*args, **kwargs):
+        figure, rendered = render(*args, **kwargs)
+        figure.kind = figure_kind
+        figure.spec["kind"] = spec_kind
+        return figure, rendered
+
+    modules["viz.renderers"].RENDERERS["box"] = mismatched
+    with pytest.raises(PublicationUnavailable, match="both the Figure and its render spec"):
+        P3Stages().render(stats, design, "nature", tmp_path, "dataset-01")

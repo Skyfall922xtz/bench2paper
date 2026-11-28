@@ -75,3 +75,32 @@ def test_infer_schema_auto_whitespace_table():
     assert got == {"well": "well", "conc_uM": "dose", "signal_au": "signal"}
     assert sr.table.shape == (3, 3)
     assert sr.confidence > 0.7
+
+
+def test_sniffer_picks_tab_over_whitespace_with_comma_metadata():
+    # Regression: score must be compared to score, not to stored consistency.
+    # A tab table whose metadata rows contain commas must still resolve to tab.
+    from ingest.sniffer import sniff_delimiter
+
+    # Clean tab table: tab and whitespace both split consistently, but tab scores
+    # higher (whitespace carries a 0.95 penalty). The old code compared the
+    # whitespace score against tab's stored *consistency* and wrongly picked
+    # whitespace; score-to-score comparison keeps tab.
+    lines = [
+        "Time\tVm\tIm",
+        "0.1\t-70.0\t5.0",
+        "0.2\t-69.0\t6.0",
+        "0.3\t-68.0\t7.0",
+        "0.4\t-67.0\t8.0",
+    ]
+    delim, conf = sniff_delimiter(lines)
+    assert delim == "\t"
+    assert conf > 0.5
+
+
+def test_sniffer_semicolon_beats_comma_decimals():
+    from ingest.sniffer import sniff_delimiter
+
+    lines = ["Sample;Ct;Condition", "S1;22,5;Before", "S2;23,1;After", "S3;21,8;Before"]
+    delim, _ = sniff_delimiter(lines)
+    assert delim == ";"

@@ -1,0 +1,1 @@
+"""P3 narrative generation: methods, captions, results."""

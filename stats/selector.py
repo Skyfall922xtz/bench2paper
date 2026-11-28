@@ -396,7 +396,11 @@ def _four_pl(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     pvalue = float(stats.f.sf(statistic, 3, degrees))
     ec50 = float(parameters[2])
     margin = stats.t.ppf(0.975, degrees) * math.sqrt(covariance[2, 2]) / ec50
-    ci = ec50 * math.exp(-margin), ec50 * math.exp(margin)
+    limits = np.finfo(float).tiny, np.finfo(float).max
+    ci = (
+        float(np.exp(max(math.log(limits[0]), math.log(ec50) - margin))),
+        float(np.exp(min(math.log(limits[1]), math.log(ec50) + margin))),
+    )
     shapiro_p = float(stats.shapiro(residuals).pvalue)
     assumptions: dict[str, bool | float] = {"shapiro_residuals": _pass(shapiro_p), "shapiro_p": shapiro_p}
     result = _stats("four-parameter logistic regression", statistic, f"3,{degrees}", pvalue, pvalue, None, ("ec50", ec50), ci, assumptions, len(dose), notes=_notes(design, len(dose), assumptions, None))
@@ -475,9 +479,13 @@ def _populate_payloads(result: Stats, frame: pd.DataFrame, design: Design, signa
             times.sort(key=float)
         except (TypeError, ValueError):
             times.sort(key=str)
-        for time in times:
+        for index, time in enumerate(times):
             group = frame.loc[frame[design.time_col] == time]
-            timecourse.append(Timepoint(t=float(time), groups=_group_summaries(group, design, signal)))
+            try:
+                numeric_time = float(time)
+            except (TypeError, ValueError):
+                numeric_time = float(index)
+            timecourse.append(Timepoint(t=numeric_time, groups=_group_summaries(group, design, signal)))
     return replace(
         result,
         groups=_group_summaries(frame, design, signal),
