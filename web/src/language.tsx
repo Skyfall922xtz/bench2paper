@@ -23,6 +23,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language;
+    document.title = language === "zh-CN" ? "Bench2Paper | 分析工作区" : "Bench2Paper | Analysis workspace";
     try {
       localStorage.setItem(preferenceKey, language);
     } catch {

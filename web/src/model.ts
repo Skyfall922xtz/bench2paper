@@ -213,8 +213,9 @@ export interface JobSnapshot {
   events: JobEvent[];
 }
 
-const countFormat = new Intl.NumberFormat();
-const measureFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
+// English and Simplified Chinese share these number separators.
+const countFormat = new Intl.NumberFormat("en-US");
+const measureFormat = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4 });
 
 export const formatCount = (value: number) => countFormat.format(value);
 export const formatMeasure = (value: number | null) =>

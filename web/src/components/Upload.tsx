@@ -57,6 +57,10 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
       })));
       let bytes = files.reduce((total, file) => total + file.size, 0);
       for (const file of accepted) {
+        if (!file.size) {
+          messages.push({ file: file.name, message: "the file is empty" });
+          continue;
+        }
         const previous = uniqueFiles.get(file.name);
         if (!previous && uniqueFiles.size === maxFiles) {
           messages.push({ file: file.name, message: "at most eight files per analysis" });

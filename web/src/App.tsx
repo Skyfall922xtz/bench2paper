@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CircleAlert, FlaskConical, X } from "lucide-react";
 
 import { LanguageSelect, useLanguage } from "./language";
-import { getDemoFiles } from "./api";
+import { getDemoFiles, RequestError } from "./api";
 import { DatasetShortcuts, Overview } from "./components/Overview";
 import { DecisionLog, Pipeline } from "./components/Pipeline";
 import { Results } from "./components/Results";
@@ -58,7 +58,7 @@ export function App() {
   const [selectedFilename, setSelectedFilename] = useState<string>();
   const [files, setFiles] = useState<File[]>([]);
   const [template, setTemplate] = useState<Template>("nature");
-  const [uploadError, setUploadError] = useState<string | UploadProblem[] | null>(null);
+  const [uploadError, setUploadError] = useState<string | RequestError | UploadProblem[] | null>(null);
   const [dismissedJobError, setDismissedJobError] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const demoRequest = useRef<AbortController | null>(null);
@@ -87,7 +87,7 @@ export function App() {
       if (!controller.signal.aborted) setFiles(examples);
     } catch (reason) {
       if (!controller.signal.aborted) {
-        setUploadError(reason instanceof Error ? reason.message : "Example files unavailable.");
+        setUploadError(reason instanceof RequestError ? reason : "Example files unavailable.");
       }
     } finally {
       if (!controller.signal.aborted) setLoadingDemo(false);
@@ -172,7 +172,9 @@ export function App() {
             <strong>{t(uploadError ? "Files could not be added" : "Analysis error")}</strong>
             {Array.isArray(visibleError)
               ? visibleError.map(({ file, message }, index) => <p key={index}>{t("{file}: {message}", { file, message: t(message) })}</p>)
-              : <p>{t(visibleError)}</p>}
+              : <p>{visibleError instanceof RequestError
+                ? visibleError.detail ? t(visibleError.detail) : t("The server could not complete the request (HTTP {status}).", { status: visibleError.status })
+                : t(visibleError)}</p>}
           </div>
           <button type="button" aria-label={t("Dismiss error")} className="icon-button" onClick={() => {
             if (uploadError) setUploadError(null);
