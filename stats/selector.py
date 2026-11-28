@@ -89,7 +89,7 @@ def _cohens_d(left: np.ndarray, right: np.ndarray, equal_var: bool = True) -> fl
     if equal_var:
         denominator = math.sqrt(((len(left) - 1) * left.var(ddof=1) + (len(right) - 1) * right.var(ddof=1)) / (len(left) + len(right) - 2))
     else:
-        denominator = math.sqrt(left.var(ddof=1) / len(left) + right.var(ddof=1) / len(right))
+        denominator = math.sqrt((left.var(ddof=1) + right.var(ddof=1)) / 2)
     if denominator == 0:
         if left.mean() == right.mean():
             return 0.0
@@ -175,11 +175,45 @@ def _exact_wilcoxon(differences: np.ndarray) -> tuple[float, float]:
         return 0.0, 1.0
     ranks = stats.rankdata(np.abs(nonzero))
     observed = abs(float(np.sum(np.sign(nonzero) * ranks)))
+    positive = float(np.sum(ranks[nonzero > 0]))
+    negative = float(np.sum(ranks[nonzero < 0]))
     if len(nonzero) <= 16:
         totals = [abs(float(np.sum(signs * ranks))) for signs in itertools.product((-1, 1), repeat=len(nonzero))]
-        return float(min(np.sum(nonzero * ranks > 0), np.sum(nonzero * ranks < 0))), float(np.mean(np.asarray(totals) >= observed - 1e-12))
+        return min(positive, negative), float(np.mean(np.asarray(totals) >= observed - 1e-12))
     result = stats.wilcoxon(nonzero, alternative="two-sided", method="approx")
     return float(result.statistic), float(result.pvalue)
+
+
+def _wilcoxon_location_ci(differences: np.ndarray) -> tuple[float, float]:
+    nonzero = differences[differences != 0]
+    if not len(nonzero):
+        return 0.0, 0.0
+    walsh = np.add.outer(nonzero, nonzero)[np.triu_indices(len(nonzero))] / 2
+    walsh.sort()
+    if len(nonzero) <= 16:
+        ranks = stats.rankdata(np.abs(nonzero))
+        positive_totals = np.asarray([float(np.sum(signs * ranks)) for signs in itertools.product((-1, 1), repeat=len(nonzero))])
+        rank_sum = float(ranks.sum())
+        positive_ranks = (rank_sum + positive_totals) / 2
+        statistic_distribution = positive_ranks
+        values = np.unique(statistic_distribution)
+        critical = None
+        for value in values:
+            if np.mean(statistic_distribution <= value) <= _ALPHA / 2:
+                critical = float(value)
+            else:
+                break
+        count = int(math.ceil(critical)) if critical is not None else 1
+    else:
+        count = len(nonzero)
+        mean = count * (count + 1) / 4
+        deviation = math.sqrt(count * (count + 1) * (2 * count + 1) / 24)
+        critical = max(0, int(math.floor(mean + stats.norm.ppf((1 - _ALPHA) / 2) * deviation)))
+        count = critical + 1
+    if count * 2 >= len(walsh):
+        location = float(np.median(walsh))
+        return location, location
+    return float(walsh[count - 1]), float(walsh[-count])
 
 
 def _paired(frame: pd.DataFrame, design: Design, signal: str, force_nonparametric: bool = False) -> Stats:
@@ -208,10 +242,7 @@ def _paired(frame: pd.DataFrame, design: Design, signal: str, force_nonparametri
         statistic, pvalue = _exact_wilcoxon(differences)
         name = "Wilcoxon signed-rank"
         df = str(len(differences))
-        walsh = np.subtract.outer(differences, differences)[np.triu_indices(len(differences), 1)] / 2
-        location = float(np.median(walsh))
-        margin = stats.norm.ppf(0.975) * float(np.std(walsh, ddof=1) / math.sqrt(len(walsh)))
-        ci = location - margin, location + margin
+        ci = _wilcoxon_location_ci(differences)
     denominator = float(differences.std(ddof=1))
     if denominator == 0 and differences.mean() != 0:
         raise ValueError("Cohen's dz is undefined for zero-variance differences")
@@ -225,11 +256,23 @@ def _groups(frame: pd.DataFrame, design: Design, signal: str) -> list[np.ndarray
 
 
 def _eta_ci(statistic: float, numerator_df: float, denominator_df: float, scale: float) -> tuple[float, float]:
-    if not np.isfinite(statistic):
-        return 1.0, 1.0
-    noncentral = [float(stats.ncf.ppf(probability, numerator_df, denominator_df, statistic)) for probability in (0.025, 0.975)]
-    squared_effects = [value / scale for value in noncentral]
-    return squared_effects[0] / (1 + squared_effects[0]), squared_effects[1] / (1 + squared_effects[1])
+    if not np.isfinite(statistic) or statistic <= 0:
+        return (1.0, 1.0) if math.isinf(statistic) else (0.0, 0.0)
+
+    def noncentrality(probability: float) -> float:
+        central_cdf = float(stats.ncf.cdf(statistic, numerator_df, denominator_df, 0.0))
+        if probability >= central_cdf:
+            return 0.0
+        upper = max(1.0, float(scale))
+        while stats.ncf.cdf(statistic, numerator_df, denominator_df, upper) > probability:
+            upper *= 2
+            if upper > 1e12:
+                raise ValueError("Could not bracket the noncentrality confidence limit")
+        return float(optimize.brentq(lambda value: stats.ncf.cdf(statistic, numerator_df, denominator_df, value) - probability, 0.0, upper))
+
+    lower = noncentrality(0.975) / scale
+    upper = noncentrality(0.025) / scale
+    return lower / (1 + lower), upper / (1 + upper)
 
 
 def _kruskal_ci(groups: list[np.ndarray]) -> tuple[float, float]:
@@ -268,7 +311,7 @@ def _omnibus(frame: pd.DataFrame, design: Design, signal: str, force_nonparametr
         effect = float(between / total)
         name = "one-way ANOVA"
         df = f"{len(groups) - 1},{n_used - len(groups)}"
-        ci = _eta_ci(float(result.statistic), len(groups) - 1, n_used - len(groups), n_used)
+        ci = _eta_ci(float(result.statistic), len(groups) - 1, n_used - len(groups), n_used - len(groups))
     else:
         result = stats.kruskal(*groups)
         effect = float(result.statistic / (n_used - 1))
@@ -305,7 +348,7 @@ def _two_way(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
         "levene_p": levene_p,
     }
     effect = float(row["sum_sq"] / (row["sum_sq"] + table.loc["Residual", "sum_sq"]))
-    ci = _eta_ci(float(row["F"]), float(row["df"]), float(table.loc["Residual", "df"]), float(table.loc["Residual", "df"] + row["df"] + 1))
+    ci = _eta_ci(float(row["F"]), float(row["df"]), float(table.loc["Residual", "df"]), float(table.loc["Residual", "df"]))
     return _stats(
         "two-way ANOVA (interaction)",
         float(row["F"]),
@@ -346,7 +389,7 @@ def _repeated(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
     if design.blocking:
         block_levels = list(dict.fromkeys(model_frame[design.blocking]))
         terms.append(_c(design.blocking, block_levels[0]))
-    formula = f"{_q(signal)} ~ " + " * ".join(terms)
+    formula = f"{_q(signal)} ~ " + (" * " if design.time_col else " + ").join(terms)
     effect_term = None
     for name in design.factors:
         if len(design.factors[name]) > 1:
@@ -363,16 +406,18 @@ def _repeated(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
         "shapiro_residuals": _pass(fitted.residual_shapiro_p),
         "shapiro_p": fitted.residual_shapiro_p,
     }
-    standard_deviation = fitted.residual_sd
+    standard_deviation = fitted.total_sd
     effect = fitted.estimate / standard_deviation
     ci = fitted.ci[0] / standard_deviation, fitted.ci[1] / standard_deviation
     notes = _notes(design, len(frame), assumptions, None) + [
         f"icc={fitted.icc:.6g}",
         f"df=normal; {subjects.nunique()} subject clusters",
+        "unit=subject",
+        "standardization=total_sd",
         "convergence=pass",
         "inference=asymptotic",
     ]
-    return _stats("mixed linear model", fitted.statistic, f"normal; {subjects.nunique()} subject clusters", fitted.p, fitted.p, None, ("cohens_d", effect), ci, assumptions, len(frame), notes=notes)
+    return _stats("mixed linear model", fitted.statistic, f"normal; {subjects.nunique()} subject clusters", fitted.p, fitted.p, None, ("cohens_d_total", effect), ci, assumptions, len(frame), notes=notes)
 
 
 def _four_pl(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
@@ -452,17 +497,16 @@ def _plate_wells(frame: pd.DataFrame, design: Design, signal: str) -> list[Plate
     if well_col is None or well_col not in frame:
         return []
     factor = next(iter(design.factors), None)
-    labels = {label.casefold() for label in design.factors.get(factor, [])} if factor else set()
+    role_by_label = {
+        "standard": "standard", "std": "standard", "blank": "blank",
+        "positive": "positive", "negative": "negative",
+    }
     wells = []
     for _, row in frame.iterrows():
         well = str(row[well_col])
         match = re.match(r"^([A-Za-z]+)(\d+)$", well)
-        label = str(row[factor]).casefold() if factor else ""
-        role = "sample"
-        for candidate in ("standard", "blank", "positive", "negative"):
-            if candidate in label or candidate in labels:
-                role = candidate
-                break
+        label = str(row[factor]).strip().casefold() if factor else ""
+        role = role_by_label.get(label, "sample")
         wells.append(PlateWell(well=well, row=match.group(1) if match else well, col=int(match.group(2)) if match else 0, value=float(row[signal]), role=role))
     return wells
 
@@ -559,14 +603,14 @@ def pseudoreplication_comparison(frame: pd.DataFrame, design: Design, signal: st
     return replace(honest, alt=naive, notes=notes)
 
 
-def _dunn(left: np.ndarray, right: np.ndarray, all_values: np.ndarray) -> tuple[float, float]:
+def _dunn(left_indices: np.ndarray, right_indices: np.ndarray, all_values: np.ndarray) -> tuple[float, float]:
     ranks = stats.rankdata(all_values)
     n = len(ranks)
-    left_ranks = ranks[: len(left)]
-    right_ranks = ranks[len(left) :]
+    left_ranks = ranks[left_indices]
+    right_ranks = ranks[right_indices]
     _, tie_counts = np.unique(all_values, return_counts=True)
     tie_term = np.sum(tie_counts**3 - tie_counts) / (12 * (n - 1))
-    denominator = math.sqrt((n * (n + 1) / 12 - tie_term) * (1 / len(left) + 1 / len(right)))
+    denominator = math.sqrt((n * (n + 1) / 12 - tie_term) * (1 / len(left_indices) + 1 / len(right_indices)))
     statistic = float((left_ranks.mean() - right_ranks.mean()) / denominator)
     return statistic, float(2 * stats.norm.sf(abs(statistic)))
 
@@ -590,16 +634,26 @@ def pairwise_tests(frame: pd.DataFrame, design: Design, signal: str) -> list[Sta
         cis = [ci_by_labels[tuple(sorted((labels[left], labels[right])))] for left, right in pairs]
     else:
         joined = np.concatenate(groups)
+        positions = []
+        offset = 0
+        for group in groups:
+            positions.append(np.arange(offset, offset + len(group)))
+            offset += len(group)
         pvalues = []
         statistics = []
         for left_index, right_index in pairs:
-            statistic, pvalue = _dunn(groups[left_index], groups[right_index], joined)
+            statistic, pvalue = _dunn(positions[left_index], positions[right_index], joined)
             statistics.append(statistic)
             pvalues.append(pvalue)
         pvalues = np.asarray(pvalues)
         test_name = "Dunn"
         cis = None
-    adjusted = bh_adjust(pvalues.tolist())
+    if parametric:
+        adjusted = pvalues
+        correction = "Tukey"
+    else:
+        adjusted = np.asarray(bh_adjust(pvalues.tolist()))
+        correction = "BH"
     results = []
     for index, (left_index, right_index) in enumerate(pairs):
         left, right = groups[left_index], groups[right_index]
@@ -609,5 +663,5 @@ def pairwise_tests(frame: pd.DataFrame, design: Design, signal: str) -> list[Sta
         else:
             margin = stats.norm.ppf(0.975) * math.sqrt(left.var(ddof=1) / len(left) + right.var(ddof=1) / len(right))
             ci = difference - margin, difference + margin
-        results.append(_stats(test_name, float(stats.studentized_range.isf(pvalues[index], len(groups), len(clean) - len(groups))) if parametric else float(statistics[index]), "NA", float(pvalues[index]), float(adjusted[index]), "BH", ("cohens_d", _cohens_d(left, right)), ci, omnibus.assumptions, len(left) + len(right), notes=_notes(design, len(left) + len(right), omnibus.assumptions, "BH")))
+        results.append(_stats(test_name, float(stats.studentized_range.isf(pvalues[index], len(groups), len(clean) - len(groups))) if parametric else float(statistics[index]), "NA", float(pvalues[index]), float(adjusted[index]), correction, ("cohens_d", _cohens_d(left, right)), ci, omnibus.assumptions, len(left) + len(right), notes=_notes(design, len(left) + len(right), omnibus.assumptions, correction)))
     return results

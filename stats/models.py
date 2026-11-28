@@ -18,6 +18,7 @@ class MixedModelResult:
     ci: tuple[float, float]
     icc: float
     residual_sd: float
+    total_sd: float
     residual_shapiro_p: float
     warnings: tuple[str, ...]
     converged: bool
@@ -36,10 +37,29 @@ def fit_mixed_model(
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         model = smf.mixedlm(formula, model_frame, groups=model_frame["_subject"])
+        fit = None
         try:
             fit = model.fit(reml=True, method="lbfgs")
         except np.linalg.LinAlgError:
-            fit = model.fit(reml=True, method="lbfgs", start_params=[2.0])
+            pass
+        if fit is None or not fit.converged:
+            try:
+                candidate = model.fit(reml=True, method="lbfgs", start_params=[2.0])
+                if candidate.converged:
+                    fit = candidate
+            except np.linalg.LinAlgError:
+                pass
+        if fit is None or not fit.converged:
+            for method in ("bfgs", "cg"):
+                try:
+                    candidate = model.fit(reml=True, method=method)
+                except np.linalg.LinAlgError:
+                    continue
+                if candidate.converged:
+                    fit = candidate
+                    break
+        if fit is None:
+            raise ValueError("Mixed model optimization failed")
     if not fit.converged:
         raise ValueError("Mixed model did not converge")
     if effect_term not in fit.params.index:
@@ -66,6 +86,7 @@ def fit_mixed_model(
         ci=(float(lower), float(upper)),
         icc=icc,
         residual_sd=math.sqrt(residual_variance),
+        total_sd=math.sqrt(random_variance + residual_variance),
         residual_shapiro_p=float(stats.shapiro(fit.resid).pvalue),
         warnings=tuple(str(item.message) for item in caught),
         converged=True,
