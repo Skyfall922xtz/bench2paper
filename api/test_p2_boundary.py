@@ -177,3 +177,49 @@ def test_published_combined_engine_receives_endpoint_and_returns_both_canonical_
     assert engine is analyze_ingest
     assert stages.run_combined(engine, source, {"endpoint": 24}) == (expected_design, expected_stats)
     assert P2Stages(design_reference="external:design").combined() is None
+
+
+
+def _multi_signal_ingest():
+    return replace(
+        _ingest(),
+        columns=[Column(name, role, None, "float64", 1) for name, role in (
+            ("sample", "sample"), ("signal", "signal"), ("reference", "signal"),
+        )],
+        records=[{"sample": "A", "signal": 1.2, "reference": 4.1}],
+    )
+
+
+def test_combined_engine_receives_the_selected_signal_and_endpoint():
+    source = _multi_signal_ingest()
+    expected = replace(_design(), response="reference"), _stats()
+
+    def analyze_ingest(ingested, endpoint=None, signal=None):
+        assert ingested is source
+        assert (endpoint, signal) == (24, "reference")
+        return expected
+
+    assert P2Stages().run_combined(analyze_ingest, source, {"endpoint": 24, "signal": "reference"}) == expected
+
+
+def test_legacy_combined_engine_gets_a_single_signal_without_mutating_ingest():
+    source = _multi_signal_ingest()
+    expected = replace(_design(), response="reference"), _stats()
+
+    def analyze_ingest(ingested, endpoint=None):
+        assert endpoint == 24
+        assert [column.name for column in ingested.columns if column.role == "signal"] == ["reference"]
+        assert ingested.records is source.records
+        return expected
+
+    assert P2Stages().run_combined(analyze_ingest, source, {"endpoint": 24, "signal": "reference"}) == expected
+    assert [column.name for column in source.columns if column.role == "signal"] == ["signal", "reference"]
+
+
+@pytest.mark.parametrize("signal", ["missing", "sample", 1])
+def test_combined_engine_rejects_an_invalid_signal_before_running(signal):
+    def analyze_ingest(*args, **kwargs):
+        pytest.fail("The engine received an invalid signal")
+
+    with pytest.raises(ValueError, match=r"configured signal must be one of"):
+        P2Stages().run_combined(analyze_ingest, _multi_signal_ingest(), {"signal": signal})
