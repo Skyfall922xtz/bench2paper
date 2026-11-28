@@ -1,18 +1,28 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import {
   Activity, Archive, ArrowDownToLine, Check, ChevronDown, CircleAlert, ClipboardList, Copy,
-  FileChartColumn, FileSpreadsheet, FlaskConical, GitFork, ScrollText, ShieldCheck, Table2,
+  FileChartColumn, FileSpreadsheet, GitFork, ScrollText, ShieldCheck, Table2,
 } from "lucide-react";
 
-import { artifactUrl, formatConfidence, formatCount, formatMeasure, tabs, templates } from "../model";
-import type { Comparison, DatasetResult, JobSnapshot, Tab, Template } from "../model";
+import { artifactUrl, displayLabel, formatConfidence, formatCount, formatMeasure, tabs, templates, testFamilyLabels } from "../model";
+import type { BundleResult, DatasetResult, Figure, JobSnapshot, Tab, Template } from "../model";
+import { Statistics } from "./Statistics";
 
 const tabIcons = {
   Data: Table2, Design: GitFork, Stats: Activity, Paper: ScrollText, Compliance: ShieldCheck, Bundle: Archive,
 };
 
 const sourceCopy = { live: "Live analysis", cache: "Cache replay", demo: "Demo replay" };
+const chartTitles: Record<Figure["kind"], string> = {
+  line: "Time course", box: "Group distributions", violin: "Group distributions",
+  paired: "Matched samples", heatmap: "Plate heatmap", "4pl": "Concentration–response",
+};
+
+function figureTitle(figure: Figure, index: number) {
+  const title = typeof figure.spec.title === "string" && figure.spec.title.trim();
+  return title || `Figure ${index + 1} · ${chartTitles[figure.kind]}`;
+}
 
 interface ResultProps {
   datasets: DatasetResult[];
@@ -24,9 +34,10 @@ interface ResultProps {
 export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
   const [activeTab, setActiveTab] = useState<Tab>("Data");
   const [selectedFilename, setSelectedFilename] = useState<string>();
+  const [figureSelection, setFigureSelection] = useState<Record<string, string>>({});
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const dataset = datasets.find(entry => entry.filename === selectedFilename) ?? datasets[0];
-  const isExample = !job && !pending;
+
 
   function switchTab(event: KeyboardEvent<HTMLButtonElement>, tab: Tab) {
     let index = tabs.indexOf(tab);
@@ -52,8 +63,7 @@ export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
           <h2 id="results-heading">Analysis results</h2>
           <p>{job?.result ? `${formatCount(datasets.length)} ${datasets.length === 1 ? "dataset" : "datasets"} analyzed` : "Inspect the data, analysis, and exportable outputs."}</p>
         </div>
-        {job?.result ? <span className="pill source-tag"><span className="pill-dot" />{sourceCopy[job.source]}</span> :
-          isExample ? <span className="pill example-tag"><FlaskConical size={13} /> Example preview</span> : null}
+        {job?.result ? <span className="pill source-tag"><span className="pill-dot" />{sourceCopy[job.source]}</span> : null}
       </div>
 
       {dataset ? (
@@ -93,39 +103,69 @@ export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
 
           {tabs.map(tab => (
             <div key={tab} role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} hidden={tab !== activeTab} className="result-content">
-              {tab === activeTab ? <ResultTab tab={tab} dataset={dataset} jobId={job?.job_id} onTemplate={onTemplate} /> : null}
+              {tab === activeTab && job ? (
+                <ResultTab
+                  tab={tab}
+                  dataset={dataset}
+                  jobId={job.job_id}
+                  selectedFigure={figureSelection[dataset.filename]}
+                  onFigure={figureId => setFigureSelection(current => ({ ...current, [dataset.filename]: figureId }))}
+                  onTemplate={onTemplate}
+                />
+              ) : null}
             </div>
           ))}
         </>
       ) : (
         <div className="empty-results">
           <FileChartColumn size={28} strokeWidth={1.5} />
-          <p>{pending ? "Analysis in progress" : "No results for this run"}</p>
-          <span>{pending ? "Results appear here when the pipeline completes." : "Check the decision log or run the analysis again."}</span>
+          <p>{pending ? "Analysis in progress" : job ? "No results for this run" : "No analysis yet"}</p>
+          <span>{pending ? "Results appear here when the pipeline completes." : job
+            ? "Check the decision log or run the analysis again."
+            : "Upload an instrument export or load the example files to begin."}</span>
         </div>
       )}
     </section>
   );
 }
 
-function ResultTab({ tab, dataset, jobId, onTemplate }: {
+function ResultTab({ tab, dataset, jobId, selectedFigure, onFigure, onTemplate }: {
   tab: Tab;
   dataset: DatasetResult;
-  jobId: string | undefined;
+  jobId: string;
+  selectedFigure: string | undefined;
+  onFigure: (id: string) => void;
   onTemplate: (template: Template) => void;
 }) {
   switch (tab) {
     case "Data": return <Data dataset={dataset} />;
-    case "Design": return <Design design={dataset.design} />;
-    case "Stats": return <Statistics statistics={dataset.stats} />;
-    case "Paper": return <Paper key={`${jobId}-${dataset.filename}`} dataset={dataset} jobId={jobId} onTemplate={onTemplate} />;
-    case "Compliance": return <Compliance checks={dataset.report.compliance} />;
-    case "Bundle": return <Bundle bundle={dataset.bundle} jobId={jobId} />;
+    case "Design": return <Design design={dataset.design} rowCount={dataset.row_count} />;
+    case "Stats": return <Statistics stats={dataset.stats} isDose={dataset.design.test_family === "4pl"} />;
+    case "Paper": {
+      const figures = dataset.figures?.length ? dataset.figures : [dataset.figure];
+      const index = Math.max(0, figures.findIndex(figure => figure.id === selectedFigure));
+      const figure = figures[index] ?? dataset.figure;
+      return (
+        <Paper
+          key={`${jobId}-${figure.id}`}
+          figures={figures}
+          figure={figure}
+          index={index}
+          report={dataset.report}
+          jobId={jobId}
+          onFigure={onFigure}
+          onTemplate={onTemplate}
+        />
+      );
+    }
+    case "Compliance": return <Compliance checks={dataset.report.compliance} qc={dataset.stats.qc} />;
+    case "Bundle": return <Bundle key={`${jobId}-${dataset.filename}`} bundle={dataset.bundle} jobId={jobId} />;
   }
 }
 
 function Data({ dataset }: { dataset: DatasetResult }) {
-  const { columns, preview, row_count: rowCount } = dataset;
+  const { columns, preview, row_count: rowCount, ingest } = dataset;
+  const metadata = Object.entries(ingest?.raw_metadata ?? {});
   return (
     <>
       <div className="section-heading">
@@ -169,22 +209,37 @@ function Data({ dataset }: { dataset: DatasetResult }) {
           ))}
         </ul>
       </details>
+      {ingest ? (
+        <details className="schema-details">
+          <summary>Source and instrument metadata</summary>
+          <dl className="metric-list">
+            <div><dt>Container</dt><dd>{ingest.container}</dd></div>
+            <div><dt>Adapter</dt><dd>{ingest.adapter_id}</dd></div>
+            {metadata.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
+          </dl>
+        </details>
+      ) : null}
     </>
   );
 }
 
-function Design({ design }: { design: DatasetResult["design"] }) {
+function Design({ design, rowCount }: { design: DatasetResult["design"]; rowCount: number }) {
   const { replication, factors } = design;
   return (
     <>
       <div className="section-heading">
-        <div><h3>Experimental design</h3><p>{design.summary}</p></div>
+        <div><h3>Experimental design</h3>{replication.nesting ? <p>{replication.nesting}</p> : null}</div>
       </div>
       <dl className="summary-grid">
-        <div><dt>Outcome</dt><dd>{design.outcome}</dd></div>
-        <div><dt>Test family</dt><dd>{design.test_family}</dd></div>
-        <div><dt>Independent units</dt><dd>{formatCount(replication.independent_n)} <small>· {replication.unit}</small></dd></div>
-        <div><dt>Observations</dt><dd>{formatCount(replication.observations)} <small>· {replication.paired ? "paired" : "unpaired"}</small></dd></div>
+        <div><dt>Outcome</dt><dd>{design.response} {design.response_unit ? <small>· {design.response_unit}</small> : null}</dd></div>
+        <div><dt>Test family</dt><dd>{testFamilyLabels[design.test_family]}</dd></div>
+        <div><dt>Biological replicates</dt><dd>{replication.level === "unknown" ? "Unresolved" : formatCount(replication.n_bio)}</dd></div>
+        <div><dt>Observations</dt><dd>{formatCount(rowCount)} <small>· {design.pairing ? "paired" : "unpaired"}</small></dd></div>
+        {design.subject_col ? <div><dt>Subject identifier</dt><dd>{design.subject_col}</dd></div> : null}
+        {replication.technical_col ? <div><dt>Technical replicate column</dt><dd>{replication.technical_col}</dd></div> : null}
+        {design.blocking ? <div><dt>Blocking factor</dt><dd>{design.blocking}</dd></div> : null}
+        {design.time_col ? <div><dt>Time column</dt><dd>{design.time_col}</dd></div> : null}
+        {design.dose_col ? <div><dt>Dose column</dt><dd>{design.dose_col}</dd></div> : null}
       </dl>
       <h4 className="subheading">Factors and levels</h4>
       {Object.keys(factors).length ? (
@@ -192,7 +247,7 @@ function Design({ design }: { design: DatasetResult["design"] }) {
           {Object.entries(factors).map(([factor, levels]) => (
             <div key={factor}>
               <dt>{factor}</dt>
-              <dd>{levels.map((value, index) => <span className="count-tag" key={index}>{String(value ?? "—")}</span>)}</dd>
+              <dd>{levels.map((value, index) => <span className="count-tag" key={index}>{value}</span>)}</dd>
             </div>
           ))}
         </dl>
@@ -201,87 +256,26 @@ function Design({ design }: { design: DatasetResult["design"] }) {
   );
 }
 
-function ComparisonCard({ comparison, heading, primary }: {
-  comparison: Comparison | null;
-  heading: string;
-  primary?: boolean;
-}) {
-  return (
-    <div className={`comparison-card ${primary ? "comparison-primary" : ""}`}>
-      <h4>{heading}</h4>
-      {comparison ? (
-        <>
-          <p className="p-value"><span>p</span> {comparison.p_value === null ? "Unavailable" : `= ${Number(comparison.p_value.toPrecision(4))}`}</p>
-          <p className="comparison-test">{comparison.test}</p>
-          <dl className="comparison-details">
-            <div><dt>Sample size</dt><dd>{formatCount(comparison.n)} · {comparison.unit}</dd></div>
-            <div><dt>Statistic</dt><dd>{formatMeasure(comparison.statistic)}</dd></div>
-            {comparison.df === null ? null : <div><dt>Degrees of freedom</dt><dd>{comparison.df}</dd></div>}
-            {comparison.estimate === null ? null : <div><dt>Estimate</dt><dd>{formatMeasure(comparison.estimate)}</dd></div>}
-            {comparison.ci === null ? null : <div><dt>95% CI</dt><dd>{comparison.ci.map(formatMeasure).join(" to ")}</dd></div>}
-          </dl>
-        </>
-      ) : <p className="comparison-test">This design has no separate observation-level comparison.</p>}
-    </div>
-  );
-}
-
-function Statistics({ statistics }: { statistics: DatasetResult["stats"] }) {
-  return (
-    <>
-      <div className="section-heading">
-        <div><h3>Statistical comparisons</h3><p>Compare the observation-level test with the design-aware analysis.</p></div>
-      </div>
-      <div className="comparison-grid">
-        <ComparisonCard heading="Naive p-value" comparison={statistics.alt} />
-        <ComparisonCard heading="Design-aware p-value" comparison={statistics.primary} primary />
-      </div>
-      {statistics.notes.length ? (
-        <>
-          <h4 className="subheading">Analysis notes</h4>
-          <ul className="notes-list">{statistics.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
-        </>
-      ) : null}
-    </>
-  );
-}
-
-function FigurePreview({ figure }: { figure: DatasetResult["figure"] }) {
-  const { groups, means } = figure.spec;
-  if (!Array.isArray(groups) || !Array.isArray(means)) return null;
-
-  return (
-    <figure className="mock-figure" aria-label="Example bar chart of control and treated groups">
-      <div className="mock-chart-title">{figure.title}</div>
-      <div className="mock-chart">
-        <div className="mock-y-axis" aria-hidden="true"><span>1.0</span><span>0.5</span><span>0.0</span></div>
-        <div className="mock-bars">
-          {groups.map((group, index) => (
-            <div className="mock-bar" key={String(group)} style={{ height: `${Number(means[index]) * 100}%` }}>
-              <span>{String(group)}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </figure>
-  );
-}
-
-function Paper({ dataset, jobId, onTemplate }: {
-  dataset: DatasetResult;
-  jobId: string | undefined;
+function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: {
+  figures: Figure[];
+  figure: Figure;
+  index: number;
+  report: DatasetResult["report"];
+  jobId: string;
+  onFigure: (id: string) => void;
   onTemplate: (template: Template) => void;
 }) {
   const [figureError, setFigureError] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
-  const { figure, report } = dataset;
-  const artifacts = Object.entries(figure.artifacts);
-  const preview = figure.artifacts.png ?? figure.artifacts.svg;
+  const title = figureTitle(figure, index);
+  const artifacts = Object.entries(figure.files);
+  const preview = figure.files.png ?? figure.files.svg;
+  const currentCaption = figure.caption || report.captions[index];
   const paper = [
     ["Methods", report.methods],
     ["Results", report.results],
-    ["Figure caption", report.caption],
-  ] as const;
+    ...(currentCaption ? [["Figure caption", currentCaption]] : []),
+  ];
 
   async function copyPaper() {
     try {
@@ -295,25 +289,37 @@ function Paper({ dataset, jobId, onTemplate }: {
   return (
     <>
       <div className="section-heading figure-heading">
-        <div><h3>Figure and paper</h3><p>{figure.title}</p></div>
+        <div>
+          <h3>Figure and paper</h3>
+          <p>{title} · {formatMeasure(figure.width_mm)} mm · {formatCount(figure.dpi)} dpi</p>
+        </div>
         <label className="template-field">
           <span>Figure template</span>
           <div className="select-wrap">
-            <select disabled={!jobId} value={figure.template} onChange={event => onTemplate(event.target.value as Template)}>
+            <select value={figure.template} onChange={event => onTemplate(event.target.value as Template)}>
               {templates.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
             </select>
             <ChevronDown size={15} aria-hidden="true" />
           </div>
         </label>
       </div>
-      {jobId ? (
-        <div className="figure-frame">
-          {preview && !figureError ? <img src={artifactUrl(jobId, preview)} alt={figure.title} onError={() => setFigureError(true)} /> :
-            <div className="figure-unavailable"><CircleAlert size={20} /> The figure preview is unavailable. Export links are below.</div>}
+      {figures.length > 1 ? (
+        <div className="result-file-bar">
+          <label htmlFor="result-figure"><FileChartColumn size={16} /> Result figure</label>
+          <div className="select-wrap result-select">
+            <select id="result-figure" value={figure.id} onChange={event => onFigure(event.target.value)}>
+              {figures.map((item, ordinal) => <option key={item.id} value={item.id}>{figureTitle(item, ordinal)}</option>)}
+            </select>
+            <ChevronDown size={15} aria-hidden="true" />
+          </div>
         </div>
-      ) : <FigurePreview figure={figure} />}
+      ) : null}
+      <div className="figure-frame">
+        {preview && !figureError ? <img src={artifactUrl(jobId, preview)} alt={title} onError={() => setFigureError(true)} /> :
+          <div className="figure-unavailable"><CircleAlert size={20} /> The figure preview is unavailable.</div>}
+      </div>
 
-      {jobId && artifacts.length ? (
+      {artifacts.length ? (
         <div className="format-links" aria-label="Figure downloads">
           {artifacts.map(([format, path]) => (
             <a className="button button-neutral" key={format} href={artifactUrl(jobId, path)} download>
@@ -335,8 +341,12 @@ function Paper({ dataset, jobId, onTemplate }: {
   );
 }
 
-function Compliance({ checks }: { checks: DatasetResult["report"]["compliance"] }) {
+function Compliance({ checks, qc }: {
+  checks: DatasetResult["report"]["compliance"];
+  qc: DatasetResult["stats"]["qc"];
+}) {
   const passed = checks.filter(check => check.passed).length;
+  const metrics = Object.entries(qc ?? {});
   return (
     <>
       <div className="section-heading">
@@ -354,23 +364,62 @@ function Compliance({ checks }: { checks: DatasetResult["report"]["compliance"] 
           </li>
         ))}
       </ul>
+      {metrics.length ? (
+        <div className="analysis-detail">
+          <h4 className="subheading">Data quality metrics</h4>
+          <dl className="metric-list">
+            {metrics.map(([key, value]) => <div key={key}><dt>{displayLabel(key)}</dt><dd>{formatMeasure(value)}</dd></div>)}
+          </dl>
+        </div>
+      ) : null}
     </>
   );
 }
 
-function Bundle({ bundle, jobId }: { bundle: DatasetResult["bundle"]; jobId: string | undefined }) {
+function Bundle({ bundle, jobId }: { bundle: BundleResult; jobId: string }) {
+  const [inlineManifest, setInlineManifest] = useState<string>();
+  useEffect(() => {
+    if (bundle.manifest_path) return;
+    const url = URL.createObjectURL(new Blob(
+      [JSON.stringify(bundle.manifest, null, 2) + "\n"],
+      { type: "application/json" },
+    ));
+    setInlineManifest(url);
+    return () => URL.revokeObjectURL(url);
+  }, [bundle.manifest, bundle.manifest_path]);
+
+  const manifestUrl = bundle.manifest_path ? artifactUrl(jobId, bundle.manifest_path) : inlineManifest;
+  const files = [bundle.reproduce_py, bundle.requirements].map(path => path.split(/[\\/]/).at(-1)).filter(Boolean);
+
   return (
     <>
       <div className="section-heading">
         <div><h3>Reproducibility bundle</h3><p>Download the archive and inspect the analysis manifest.</p></div>
       </div>
-      <dl className="hash-block"><dt>Source SHA-256</dt><dd><code>{bundle.input_sha256}</code></dd></dl>
-      {jobId ? (
-        <div className="format-links">
-          <a className="button button-primary" href={artifactUrl(jobId, bundle.archive)} download><Archive size={16} /> Reproducibility bundle</a>
-          <a className="button button-neutral" href={artifactUrl(jobId, bundle.manifest)} download><ClipboardList size={16} /> Manifest</a>
-        </div>
-      ) : <p className="muted">Run an analysis to generate downloadable artifacts.</p>}
+      {Object.keys(bundle.input_hashes).length ? (
+        <dl className="hash-block">
+          {Object.entries(bundle.input_hashes).map(([file, hash]) => (
+            <div key={file}><dt>Source SHA-256 · {file}</dt><dd><code>{hash}</code></dd></div>
+          ))}
+        </dl>
+      ) : null}
+      {Object.keys(bundle.figure_hashes).length ? (
+        <details className="schema-details">
+          <summary>Rendered figure checksums</summary>
+          <dl className="hash-block">
+            {Object.entries(bundle.figure_hashes).map(([figure, hash]) => (
+              <div key={figure}><dt>{figure}</dt><dd><code>{hash}</code></dd></div>
+            ))}
+          </dl>
+        </details>
+      ) : null}
+      {files.length ? <p className="muted">Archive includes {files.join(" and ")}.</p> : null}
+      <div className="format-links">
+        <a className="button button-primary" href={artifactUrl(jobId, bundle.archive)} download><Archive size={16} /> Reproducibility bundle</a>
+        {manifestUrl ? (
+          <a className="button button-neutral" href={manifestUrl} download="manifest.json"><ClipboardList size={16} /> Manifest</a>
+        ) : null}
+      </div>
     </>
   );
 }

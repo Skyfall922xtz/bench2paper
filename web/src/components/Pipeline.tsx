@@ -1,7 +1,7 @@
 import { Activity, Check, CircleAlert, Clock3, ListFilter, LoaderCircle } from "lucide-react";
 
 import { formatConfidence, formatMeasure, stages } from "../model";
-import type { Decision, JobEvent, JobSnapshot, Stage, StageStatus } from "../model";
+import type { JobEvent, JobSnapshot, Stage, StageStatus } from "../model";
 
 interface PipelineProps {
   job: JobSnapshot | null;
@@ -48,7 +48,7 @@ export function Pipeline({ job, pending, reconnecting }: PipelineProps) {
                   String(index + 1).padStart(2, "0")}
               </span>
               <span>{label}</span>
-              <span className="stage-status">{duration !== undefined ? `${formatMeasure(duration)} ms` : status}</span>
+              <span className={duration === undefined ? "stage-status" : "stage-status stage-duration"}>{duration !== undefined ? `${formatMeasure(duration)} ms` : status}</span>
             </li>
           );
         })}
@@ -58,7 +58,7 @@ export function Pipeline({ job, pending, reconnecting }: PipelineProps) {
 }
 
 export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
-  const entries: Decision[] = job?.result?.decisions ?? job?.events ?? [];
+  const entries = job?.result?.decisions ?? job?.events ?? [];
   return (
     <section className="panel decision-panel" aria-labelledby="decision-heading">
       <div className="panel-heading">
@@ -75,7 +75,17 @@ export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
           {entries.map((entry, index) => (
             <li key={index}>
               <span className="decisions-stage">{stages.find(stage => stage.id === entry.stage)?.label ?? entry.stage}</span>
-              <span>{entry.msg}</span>
+              <div className="decision-content">
+                {"what" in entry ? (
+                  <>
+                    <strong>{entry.what}</strong>
+                    {entry.why ? <p>{entry.why}</p> : null}
+                    {entry.alternatives.length ? (
+                      <details><summary>Alternatives</summary><ul>{entry.alternatives.map(option => <li key={option}>{option}</li>)}</ul></details>
+                    ) : null}
+                  </>
+                ) : entry.msg}
+              </div>
               <span className="decision-confidence" title="Confidence">
                 {entry.confidence === null ? "—" : formatConfidence(entry.confidence)}
               </span>

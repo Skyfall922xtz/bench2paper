@@ -24,33 +24,143 @@ export type StageStatus = "pending" | "running" | "complete" | "failed";
 export type JobStatus = "queued" | "running" | "complete" | "failed";
 
 export interface Decision {
+  stage: string;
+  what: string;
+  why: string;
+  confidence: number | null;
+  alternatives: string[];
+}
+
+export interface JobEvent {
+  job_id: string;
   stage: Stage;
+  status: StageStatus;
   msg: string;
   confidence: number | null;
 }
 
-export interface JobEvent extends Decision {
-  job_id: string;
-  status: StageStatus;
-}
-
 export interface Column {
   name: string;
-  role: string;
+  role: "signal" | "time" | "dose" | "well" | "sample" | "replicate" | "factor" | "block" | "other";
   dtype: string;
   unit: string | null;
   confidence: number | null;
 }
 
-export interface Comparison {
+interface Ingest {
+  path: string;
+  sha256: string;
+  container: string;
+  adapter_id: string;
+  confidence: number;
+  raw_metadata: Record<string, string>;
+}
+
+export type TestFamily =
+  "t2" | "paired_t" | "wilcoxon" | "anova" | "kruskal" | "anova2" | "rm_anova" | "mixedlm" | "4pl" | "spearman";
+
+export const testFamilyLabels: Record<TestFamily, string> = {
+  t2: "Independent two-sample test",
+  paired_t: "Paired t-test",
+  wilcoxon: "Wilcoxon signed-rank test",
+  anova: "One-way ANOVA",
+  kruskal: "Kruskal–Wallis test",
+  anova2: "Two-way ANOVA",
+  rm_anova: "Repeated-measures ANOVA",
+  mixedlm: "Mixed-effects model",
+  "4pl": "Four-parameter logistic model",
+  spearman: "Spearman rank correlation",
+};
+
+export interface Design {
+  factors: Record<string, string[]>;
+  response: string;
+  response_unit: string | null;
+  time_col: string | null;
+  dose_col: string | null;
+  pairing: boolean;
+  subject_col: string | null;
+  blocking: string | null;
+  replication: {
+    level: "biological" | "technical" | "unknown";
+    subject_col: string | null;
+    technical_col: string | null;
+    n_bio: number;
+    n_tech: number;
+    nesting: string;
+  };
+  test_family: TestFamily;
+}
+
+interface Comparison {
+  a: string;
+  b: string;
+  p: number;
+  p_adj: number;
+  test: string;
+  significant: boolean;
+}
+
+interface FourPL {
+  bottom: number;
+  top: number;
+  ec50: number;
+  hill: number;
+  r2: number;
+  ec50_ci: [number, number] | null;
+}
+
+export interface Stats {
   test: string;
   statistic: number | null;
-  p_value: number | null;
-  n: number;
-  unit: string;
-  estimate: number | null;
+  df: number[];
+  p: number | null;
+  p_adj: number | null;
+  correction: string | null;
+  effect_name: string;
+  effect_size: number | null;
   ci: [number, number] | null;
-  df: number | null;
+  assumptions: Record<string, boolean | number>;
+  n_used: number;
+  alt: Stats | null;
+  notes: Record<string, string>;
+  comparisons: Comparison[];
+  dose_fit: FourPL | null;
+  dose_unit: string | null;
+  qc?: Record<string, number | null>;
+  effects?: Record<string, Stats>;
+  self_tests?: { passed: number; total: number } | null;
+}
+
+export interface Figure {
+  id: string;
+  kind: "line" | "box" | "violin" | "heatmap" | "4pl" | "paired";
+  template: Template;
+  width_mm: number;
+  height_mm: number;
+  dpi: number;
+  caption: string;
+  spec: Record<string, unknown>;
+  files: Record<string, string>;
+  buffer_sha256: string;
+}
+
+export interface Report {
+  methods: string;
+  results: string;
+  captions: string[];
+  compliance: { rule: string; passed: boolean; detail: string }[];
+  stats_notes: Record<string, string>;
+}
+
+export interface BundleResult {
+  archive: string;
+  reproduce_py: string;
+  requirements: string;
+  input_hashes: Record<string, string>;
+  figure_hashes: Record<string, string>;
+  manifest: Record<string, unknown>;
+  manifest_path?: string | null;
 }
 
 export interface DatasetResult {
@@ -58,38 +168,20 @@ export interface DatasetResult {
   row_count: number;
   preview: Record<string, Cell>[];
   columns: Column[];
-  design: {
-    outcome: string;
-    factors: Record<string, Cell[]>;
-    replication: { unit: string; independent_n: number; observations: number; paired: boolean };
-    test_family: string;
-    summary: string;
-  };
-  stats: {
-    primary: Comparison;
-    alt: Comparison | null;
-    notes: string[];
-  };
-  figure: {
-    template: Template;
-    title: string;
-    artifacts: Record<string, string>;
-    spec: Record<string, unknown>;
-  };
-  report: {
-    methods: string;
-    results: string;
-    caption: string;
-    compliance: { rule: string; passed: boolean; detail: string }[];
-  };
-  bundle: { archive: string; manifest: string; input_sha256: string };
+  design: Design;
+  stats: Stats;
+  figure: Figure;
+  report: Report;
+  bundle: BundleResult;
+  ingest: Ingest | null;
+  figures?: Figure[];
 }
 
 export interface JobResult {
   datasets: DatasetResult[];
   decisions: Decision[];
   template: Template;
-  stage_timings_ms: Record<Stage, number>;
+  stage_timings_ms: Partial<Record<Stage, number>>;
 }
 
 export interface JobSnapshot {
@@ -106,7 +198,11 @@ const countFormat = new Intl.NumberFormat();
 const measureFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
 
 export const formatCount = (value: number) => countFormat.format(value);
-export const formatMeasure = (value: number | null) => value === null ? "Unavailable" : measureFormat.format(value);
+export const formatMeasure = (value: number | null) =>
+  value !== null && Number.isFinite(value) ? measureFormat.format(value) : "Unavailable";
+export const formatPValue = (value: number | null) =>
+  value !== null && Number.isFinite(value) ? Number(value.toPrecision(4)).toString() : "Unavailable";
+export const displayLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 export const formatConfidence = (value: number) => `${Math.round(value * 100)}%`;
 
 export function artifactUrl(jobId: string, path: string) {

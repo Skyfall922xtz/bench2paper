@@ -5,11 +5,8 @@ import { getDemoFiles } from "./api";
 import { DecisionLog, Pipeline } from "./components/Pipeline";
 import { Results } from "./components/Results";
 import { Upload } from "./components/Upload";
-import example from "./mock/job.json";
-import type { JobResult, Template } from "./model";
+import type { Template } from "./model";
 import { useJob } from "./useJob";
-
-const exampleResult = example as unknown as JobResult;
 
 type ApiState = "checking" | "connected" | "demo" | "offline";
 const apiLabels = {
@@ -98,7 +95,7 @@ export function App() {
   }
 
   const visibleError = uploadError ?? (dismissedJobError ? null : error);
-  const datasets = job?.result?.datasets ?? (job || pending ? [] : exampleResult.datasets);
+  const datasets = job?.result?.datasets ?? [];
 
   return (
     <>

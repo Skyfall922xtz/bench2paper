@@ -111,7 +111,7 @@ button:disabled, select:disabled { cursor: not-allowed; }
   border-color: #2b5149;
 }
 
-.api-demo, .pill-running, .pill-queued, .example-tag {
+.api-demo, .pill-running, .pill-queued {
   color: #aacef0;
   background: #1d3140;
   border-color: #344f63;
@@ -357,6 +357,7 @@ button:disabled, select:disabled { cursor: not-allowed; }
   font: 10px var(--font-mono);
   text-transform: capitalize;
 }
+.stage-status.stage-duration { text-transform: none; }
 .stage-list .stage-complete { color: var(--color-ink); }
 .stage-complete .stage-number { color: var(--color-accent); background: #224840; border-color: #37665b; }
 .stage-complete .stage-status { color: #acd3ca; }
@@ -471,22 +472,17 @@ button:disabled, select:disabled { cursor: not-allowed; }
 .comparison-details div { @apply flex flex-wrap justify-between gap-x-3; }
 .comparison-details dt { color: var(--color-secondary); }
 .comparison-details dd { font-family: var(--font-mono); }
-.notes-list { display: grid; gap: 5px; padding-left: 18px; color: var(--color-secondary); font-size: 12px; list-style: disc; }
+.analysis-detail { margin-top: 15px; }
+.metric-list { display: grid; font-size: 12px; }
+.metric-list > div { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); gap: 9px; border-top: 1px solid var(--color-line); padding: 7px 0; }
+.metric-list dt { color: var(--color-secondary); overflow-wrap: anywhere; }
+.metric-list dd { overflow-wrap: anywhere; }
+
 
 .figure-heading { align-items: end; }
-.figure-frame, .mock-figure { display: grid; place-items: center; min-height: 180px; overflow: hidden; border: 1px solid var(--color-line); border-radius: 9px; background: #e9efef; }
+.figure-frame { display: grid; place-items: center; min-height: 180px; overflow: hidden; border: 1px solid var(--color-line); border-radius: 9px; background: #e9efef; }
 .figure-frame img { display: block; max-width: 100%; max-height: 380px; width: auto; height: auto; object-fit: contain; }
 .figure-unavailable { @apply flex flex-wrap items-center gap-2; margin: 18px; color: #283c42; font-size: 12px; }
-.mock-figure { color: #284147; padding: 15px 25px 23px; }
-.mock-chart-title { font-weight: 650; font-size: 12px; }
-.mock-chart { display: flex; width: min(100%, 285px); height: 130px; padding-bottom: 16px; gap: 6px; }
-.mock-y-axis { display: flex; flex-direction: column; justify-content: space-between; color: #4f6671; font: 10px var(--font-mono); }
-.mock-bars { flex: 1; display: flex; gap: 24%; align-items: end; padding-inline: 10%; border-left: 1px solid #425b61; border-bottom: 1px solid #425b61; }
-.mock-bar { flex: 1; position: relative; min-width: 18px; border-radius: 3px 3px 0 0; }
-.mock-bar { background: #4b80a2; }
-.mock-bar:nth-child(even) { background: #00836b; }
-.mock-bar span { position: absolute; bottom: -17px; left: 50%; transform: translateX(-50%); font-size: 10px; }
-
 .format-links { @apply flex flex-wrap gap-2; margin-top: 11px; }
 .paper-head { @apply flex flex-wrap items-center justify-between gap-2; margin: 18px 0 8px; }
 .paper-sections { display: grid; gap: 8px; }
@@ -510,6 +506,7 @@ button:disabled, select:disabled { cursor: not-allowed; }
 .check-review { color: var(--color-caution); }
 .check-status { margin-left: auto; align-self: center; font: 10px var(--font-mono); }
 
+.hash-block > div + div { margin-top: 10px; }
 .hash-block dd { margin-top: 5px; overflow-wrap: anywhere; }
 .empty-log, .empty-results { color: var(--color-secondary); }
 .empty-log { @apply flex items-center gap-2; padding: 12px; border: 1px dashed #3b5159; border-radius: 8px; font-size: 12px; }
@@ -526,7 +523,7 @@ button:disabled, select:disabled { cursor: not-allowed; }
   padding: 0;
   list-style: none;
 }
-.decisions li {
+.decisions > li {
   display: grid;
   grid-template-columns: 63px minmax(0, 1fr) 31px;
   gap: 6px;
@@ -540,6 +537,12 @@ button:disabled, select:disabled { cursor: not-allowed; }
 }
 .decisions-stage, .decision-confidence { color: #97cfc5; font: 10px/1.6 var(--font-mono); }
 .decision-confidence { text-align: right; }
+.decision-content strong { font-weight: 600; color: var(--color-ink); }
+.decision-content p { margin-top: 3px; }
+.decision-content details { margin-top: 5px; }
+.decision-content summary { cursor: pointer; color: var(--color-accent); }
+.decision-content ul { padding-inline-start: 15px; list-style: disc; }
+
 
 .error-toast {
   @apply fixed z-20 flex items-start gap-2.5;
