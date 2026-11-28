@@ -17,6 +17,7 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   await page.getByRole('button', { name: 'Run analysis' }).click();
   await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7', { timeout: 45_000 });
   await expect(page.getByText('Live analysis', { exact: true })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Analysis decisions' })).toContainText(/Held-out.*pass/i);
 
   const dataset = page.getByLabel('Result dataset');
   await expect(dataset.locator('option')).toHaveCount(3);
@@ -51,6 +52,9 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   await expect(page.getByRole('tabpanel')).toContainText(/paired/i);
   await dataset.selectOption({ label: "unknown_a.txt" });
   await expect(page.getByRole('tabpanel')).toContainText(/concentration|dose/i);
+  await page.getByRole('tab', { name: 'Data' }).click();
+  await expect(page.getByRole('tabpanel')).toContainText(/held-out/i);
+  await expect(page.getByRole('tabpanel')).toContainText(/checks passed/i);
 
   await page.getByRole('button', { name: 'Run analysis' }).click();
   await expect(page.getByText('Cache replay', { exact: true })).toBeVisible({ timeout: 2_000 });

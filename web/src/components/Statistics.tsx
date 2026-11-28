@@ -56,6 +56,12 @@ export function Statistics({ stats, isDose }: { stats: Stats; isDose: boolean })
   const notes = Object.entries(stats.notes).filter(([, value]) => value);
   const assumptions = Object.entries(stats.assumptions);
   const effects = Object.entries(stats.effects ?? {});
+  const naiveP = stats.alt?.p ?? null;
+  const modelP = stats.p;
+  const threshold = 0.05;
+  const crossesThreshold = !isDose
+    && naiveP !== null && Number.isFinite(naiveP) && naiveP < threshold
+    && modelP !== null && Number.isFinite(modelP) && modelP >= threshold;
 
   return (
     <>
@@ -72,6 +78,12 @@ export function Statistics({ stats, isDose }: { stats: Stats; isDose: boolean })
         {!isDose || stats.alt ? <ComparisonCard heading="Naive p-value" stats={stats.alt} showProbability /> : null}
         <ComparisonCard heading={isDose ? "Dose model" : "Design-aware p-value"} stats={stats} primary showProbability={!isDose} />
       </div>
+      {crossesThreshold ? (
+        <div className="threshold-note">
+          <h4>Significance changes at p = {threshold}</h4>
+          <p>Using the reported p-values at full precision, the naive result falls below {threshold}. The design-aware result reaches or exceeds {threshold}.</p>
+        </div>
+      ) : null}
       {stats.dose_fit ? <FourPL fit={stats.dose_fit} unit={stats.dose_unit} /> : null}
       {assumptions.length ? (
         <div className="analysis-detail">

@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 
 import { artifactUrl, displayLabel, formatConfidence, formatCount, formatMeasure, tabs, templates, testFamilyLabels } from "../model";
-import type { BundleResult, DatasetResult, Figure, JobSnapshot, Tab, Template } from "../model";
+import type { AdapterValidation, BundleResult, ComplianceCheck, DatasetResult, Figure, JobSnapshot, Tab, Template } from "../model";
 import { Statistics } from "./Statistics";
 
 const tabIcons = {
@@ -219,7 +219,49 @@ function Data({ dataset }: { dataset: DatasetResult }) {
           </dl>
         </details>
       ) : null}
+      <HeldOutValidation receipt={ingest?.adapter_validation} />
     </>
+  );
+}
+
+const proposalSources = new Map([
+  ["llm", "Language model"],
+  ["structural", "Structural inference"],
+  ["cache", "Cached proposal"],
+]);
+
+function HeldOutValidation({ receipt }: { receipt?: AdapterValidation | null }) {
+  const passed = receipt?.checks.filter(check => check.passed).length ?? 0;
+
+  return (
+    <section className="analysis-detail" aria-labelledby="adapter-validation-heading">
+      <div className="section-heading">
+        <div>
+          <h3 id="adapter-validation-heading">Held-out adapter validation</h3>
+          {!receipt ? <p>No held-out validation receipt is available for this dataset.</p> : null}
+        </div>
+        {receipt?.checks.length ? (
+          <span className={`count-tag ${passed === receipt.checks.length ? "check-pass" : "check-review"}`}>
+            {passed} of {receipt.checks.length} checks passed
+          </span>
+        ) : null}
+      </div>
+
+      {receipt ? (
+        <>
+          <dl className="metric-list validation-metadata">
+            <div><dt>Validated adapter</dt><dd><code>{receipt.adapter_id}</code></dd></div>
+            <div><dt>Proposal source</dt><dd>{proposalSources.get(receipt.proposal_source) ?? receipt.proposal_source}</dd></div>
+            <div><dt>Validation confidence</dt><dd>{formatConfidence(receipt.confidence)}</dd></div>
+          </dl>
+          {receipt.checks.length ? <CheckList checks={receipt.checks} /> : <p className="muted">No individual checks were recorded.</p>}
+          <details className="schema-details">
+            <summary>Validated adapter YAML</summary>
+            <pre className="adapter-yaml" tabIndex={0} aria-label="Adapter YAML code"><code>{receipt.yaml}</code></pre>
+          </details>
+        </>
+      ) : null}
+    </section>
   );
 }
 
@@ -341,6 +383,22 @@ function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: 
   );
 }
 
+function CheckList({ checks }: { checks: ComplianceCheck[] }) {
+  return (
+    <ul className="compliance-list">
+      {checks.map((check, index) => (
+        <li key={index}>
+          <span className={`check-icon ${check.passed ? "check-pass" : "check-review"}`}>
+            {check.passed ? <Check size={17} /> : <CircleAlert size={17} />}
+          </span>
+          <div><h4>{check.rule}</h4><p>{check.detail}</p></div>
+          <span className={`check-status ${check.passed ? "check-pass" : "check-review"}`}>{check.passed ? "Pass" : "Review"}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Compliance({ checks, qc }: {
   checks: DatasetResult["report"]["compliance"];
   qc: DatasetResult["stats"]["qc"];
@@ -353,17 +411,7 @@ function Compliance({ checks, qc }: {
         <div><h3>Figure compliance</h3><p>Checks against the selected journal preset.</p></div>
         <span className="count-tag">{passed} of {checks.length} passed</span>
       </div>
-      <ul className="compliance-list">
-        {checks.map((check, index) => (
-          <li key={index}>
-            <span className={`check-icon ${check.passed ? "check-pass" : "check-review"}`}>
-              {check.passed ? <Check size={17} /> : <CircleAlert size={17} />}
-            </span>
-            <div><h4>{check.rule}</h4><p>{check.detail}</p></div>
-            <span className={`check-status ${check.passed ? "check-pass" : "check-review"}`}>{check.passed ? "Pass" : "Review"}</span>
-          </li>
-        ))}
-      </ul>
+      <CheckList checks={checks} />
       {metrics.length ? (
         <div className="analysis-detail">
           <h4 className="subheading">Data quality metrics</h4>

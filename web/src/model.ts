@@ -47,6 +47,20 @@ export interface Column {
   confidence: number | null;
 }
 
+export interface ComplianceCheck {
+  rule: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface AdapterValidation {
+  adapter_id: string;
+  proposal_source: string;
+  confidence: number;
+  yaml: string;
+  checks: ComplianceCheck[];
+}
+
 interface Ingest {
   path: string;
   sha256: string;
@@ -54,6 +68,7 @@ interface Ingest {
   adapter_id: string;
   confidence: number;
   raw_metadata: Record<string, string>;
+  adapter_validation?: AdapterValidation | null;
 }
 
 export type TestFamily =
@@ -149,7 +164,7 @@ export interface Report {
   methods: string;
   results: string;
   captions: string[];
-  compliance: { rule: string; passed: boolean; detail: string }[];
+  compliance: ComplianceCheck[];
   stats_notes: Record<string, string>;
 }
 
