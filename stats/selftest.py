@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 import math
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -245,7 +246,7 @@ def _golden_cases() -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8"))["cases"]
 
 
-def run_self_tests(tolerance: float = 1e-8) -> SelfTestReport:
+def _compute_self_tests(tolerance: float) -> SelfTestReport:
     results = []
     for case in _golden_cases():
         actual_family = ""
@@ -270,5 +271,26 @@ def run_self_tests(tolerance: float = 1e-8) -> SelfTestReport:
     return SelfTestReport(total=len(results), passed=len(results) - len(failed), failed=failed, results=tuple(results))
 
 
+@lru_cache(maxsize=1)
+def _cached_self_tests() -> SelfTestReport:
+    return _compute_self_tests(1e-8)
+
+
+def run_self_tests(tolerance: float = 1e-8) -> SelfTestReport:
+    if tolerance == 1e-8:
+        return _cached_self_tests()
+    return _compute_self_tests(tolerance)
+
+
 def self_test_badge(report: SelfTestReport) -> str:
     return f"Statistics core: {report.passed}/{report.total} self-tests passed"
+
+
+def main() -> int:
+    report = run_self_tests()
+    print(self_test_badge(report))
+    return 0 if not report.failed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

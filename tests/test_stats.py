@@ -6,14 +6,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from contracts import Column, Design, DosePoint, FourPL, GroupSummary, Stats, from_dict, to_json
+from contracts import Column, Design, DosePoint, FourPL, GroupSummary, SelfTests, Stats, from_dict, to_json
 from design.infer import infer_design
 from ingest import ingest_file
 from stats.engine import analyze_ingest
 from stats.fixtures import synthetic_pseudoreplication_fixture
 from stats.selector import bh_adjust, pairwise_tests, pseudoreplication_comparison, select_test
 from stats.report import format_pvalue_line
-from stats.selftest import run_self_tests, self_test_badge
+from stats.selftest import main as selftest_main, run_self_tests, self_test_badge
 
 
 def column(name: str, role: str) -> Column:
@@ -535,6 +535,7 @@ def test_canonical_plate_pseudoreplication_flip_and_contract_roundtrip() -> None
     assert design.replication.n_tech == 4
     assert design.test_family == "mixedlm"
     assert result.test == "mixed linear model"
+    assert result.self_tests == SelfTests(passed=60, total=60)
     assert result.alt is not None
     assert result.alt.p < 0.01
     assert result.p > 0.05
@@ -575,3 +576,8 @@ def test_runtime_self_test_matrix_is_deterministic() -> None:
 
     assert first == second
     assert self_test_badge(first) == f"Statistics core: {first.passed}/{first.total} self-tests passed"
+
+
+def test_self_test_cli_prints_computed_count(capsys: pytest.CaptureFixture[str]) -> None:
+    assert selftest_main() == 0
+    assert capsys.readouterr().out.strip() == self_test_badge(run_self_tests())
