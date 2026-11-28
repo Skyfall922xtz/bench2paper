@@ -77,12 +77,16 @@ class Theme:
         raise ValueError(f"unknown span {span!r}")
 
 
+# Fonts: matplotlib ships DejaVu Sans/Serif, so forcing them guarantees identical
+# font metrics (and thus identical pixel-buffer hashes) on every machine/OS.
+# System fonts (Helvetica/Arial/Times) vary by platform and would break
+# cross-machine reproducibility, so they are deliberately not preferred.
 NATURE = Theme(
     name="nature",
     single_mm=89.0,
     double_mm=183.0,
     font_family="sans-serif",
-    fonts=("Helvetica", "Arial", "DejaVu Sans"),
+    fonts=("DejaVu Sans",),
     base_pt=7.0,
     tick_pt=6.0,
     label_pt=7.0,
@@ -100,7 +104,7 @@ ACS = Theme(
     single_mm=82.5,   # 3.25 in
     double_mm=177.8,  # 7.0 in
     font_family="sans-serif",
-    fonts=("Helvetica", "Arial", "DejaVu Sans"),
+    fonts=("DejaVu Sans",),
     base_pt=8.0,
     tick_pt=7.0,
     label_pt=8.0,
@@ -118,7 +122,7 @@ IEEE = Theme(
     single_mm=88.9,   # 3.5 in
     double_mm=181.9,  # 7.16 in
     font_family="serif",
-    fonts=("Times New Roman", "DejaVu Serif"),
+    fonts=("DejaVu Serif",),
     base_pt=8.0,
     tick_pt=7.0,
     label_pt=8.0,
