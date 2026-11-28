@@ -369,7 +369,7 @@ function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: 
       {artifacts.length ? (
         <div className="format-links" role="group" aria-label={t("Figure downloads")}>
           {artifacts.map(([format, path]) => (
-            <a className="button button-neutral" key={format} href={artifactUrl(jobId, path)} download>
+            <a className="button button-neutral" key={format} href={artifactUrl(jobId, path)} download={path.split("/").at(-1)}>
               <ArrowDownToLine size={15} /> {format.toUpperCase()}
             </a>
           ))}
@@ -471,7 +471,7 @@ function Bundle({ bundle, jobId }: { bundle: BundleResult; jobId: string }) {
       ) : null}
       {files.length ? <p className="muted">{t("Archive includes {files}.", { files: files.join(t(" and ")) })}</p> : null}
       <div className="format-links">
-        <a className="button button-primary" href={artifactUrl(jobId, bundle.archive)} download><Archive size={16} /> {t("Reproducibility bundle")}</a>
+        <a className="button button-primary" href={artifactUrl(jobId, bundle.archive)} download={bundle.archive.split("/").at(-1)}><Archive size={16} /> {t("Reproducibility bundle")}</a>
         {manifestUrl ? (
           <a className="button button-neutral" href={manifestUrl} download="manifest.json"><ClipboardList size={16} /> {t("Manifest")}</a>
         ) : null}

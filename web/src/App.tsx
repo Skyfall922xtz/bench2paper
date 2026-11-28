@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CircleAlert, FlaskConical, X } from "lucide-react";
 
 import { LanguageSelect, useLanguage } from "./language";
-import { getDemoFiles, RequestError } from "./api";
+import { getDemoFiles, getHealth, RequestError } from "./api";
 import { DatasetShortcuts, Overview } from "./components/Overview";
 import { DecisionLog, Pipeline } from "./components/Pipeline";
 import { Results } from "./components/Results";
@@ -29,9 +29,7 @@ function useHealth() {
 
     async function check() {
       try {
-        const response = await fetch("/health", { signal, cache: "no-store" });
-        if (!response.ok) throw new Error("Health check failed");
-        const health: { status: string; demo_mode: boolean } = await response.json();
+        const health = await getHealth(signal);
         if (health.status !== "ok") throw new Error("API unavailable");
         if (!signal.aborted) setState(health.demo_mode ? "demo" : "connected");
       } catch {

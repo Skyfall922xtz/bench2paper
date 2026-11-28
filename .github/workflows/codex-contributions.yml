@@ -40,3 +40,11 @@ jobs:
         run: npm exec --offline -- playwright test workbench.spec.ts
       - name: Verify the offline demo and downloads
         run: make demo-verify PYTHON=3.12
+      - name: Build and test the standalone HTML
+        run: make standalone standalone-test PYTHON=3.12
+      - name: Upload the single-file demo
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench2paper-standalone-demo
+          path: .bench2paper/bench2paper-demo.html
+          include-hidden-files: true

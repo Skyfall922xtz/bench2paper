@@ -549,6 +549,8 @@ button:disabled, select:disabled { cursor: not-allowed; }
 .decision-content ul { padding-inline-start: 15px; list-style: disc; }
 
 
+.standalone-note { color: var(--color-muted); margin-top: 10px; font-size: 12px; }
+
 .schema-notice {
   display: flex;
   align-items: flex-start;

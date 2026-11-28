@@ -4,6 +4,7 @@ PYTHON ?= 3.12
 -include .env
 
 BENCH2PAPER_DATA_DIR ?= .bench2paper
+STANDALONE_HTML ?= $(BENCH2PAPER_DATA_DIR)/bench2paper-demo.html
 UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 npm_config_cache ?= $(CURDIR)/.cache/npm
 PLAYWRIGHT_BROWSERS_PATH ?= $(CURDIR)/.cache/playwright
@@ -15,7 +16,7 @@ export BENCH2PAPER_P2_DESIGN BENCH2PAPER_P2_STATS BENCH2PAPER_ENABLE_SYNTH_LLM
 
 RUN = $(UV) run --locked --no-sync
 
-.PHONY: setup setup-offline fixtures dev demo1 prewarm demo-verify test e2e
+.PHONY: setup setup-offline fixtures dev demo1 prewarm demo-verify standalone standalone-test test e2e
 
 setup:
 	$(UV) sync --locked --python $(PYTHON)
@@ -42,6 +43,13 @@ prewarm:
 demo-verify:
 	$(RUN) python -m demo.checks verify-demo
 	cd web && BENCH2PAPER_BROWSER_DEMO_DATA_DIR="$(abspath $(BENCH2PAPER_DATA_DIR))" $(NPM) exec --offline -- playwright test
+
+standalone:
+	$(NPM) --prefix web run build
+	$(RUN) python -m demo.standalone "$(STANDALONE_HTML)"
+
+standalone-test:
+	cd web && BENCH2PAPER_STANDALONE_HTML="$(abspath $(STANDALONE_HTML))" $(NPM) exec --offline -- playwright test
 
 test:
 	$(RUN) pytest -q
