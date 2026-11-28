@@ -58,6 +58,7 @@ def sniff_delimiter(lines: list[str]) -> tuple[str | None, float]:
         return None, 0.0
 
     best: tuple[str | None, float] = (None, 0.0)
+    best_score = 0.0
     candidates: list[tuple[str, list[list[str]]]] = []
     for delim in _TEXT_DELIMITERS:
         candidates.append((delim, [ln.split(delim) for ln in sample]))
@@ -76,7 +77,17 @@ def sniff_delimiter(lines: list[str]) -> tuple[str | None, float]:
         # Explicit delimiters beat whitespace on ties.
         if delim == " ":
             score *= 0.95
-        if score > best[1]:
+        if delim == ",":
+            # Locale guard: if comma-split fields frequently contain ';' or tab,
+            # the comma is a decimal mark inside a semicolon/tab export, not the
+            # separator (e.g. patch-clamp/qPCR comma-decimal traces).
+            inner = sum(1 for r in rows for c in r if ";" in c or "\t" in c)
+            total = sum(len(r) for r in rows) or 1
+            if inner / total > 0.3:
+                score *= 0.1
+        # Compare score-to-score (best[1] holds consistency, not score).
+        if score > best_score:
+            best_score = score
             best = (delim, round(min(consistency, 1.0), 4))
     return best
 
