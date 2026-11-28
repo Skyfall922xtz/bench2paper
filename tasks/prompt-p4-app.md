@@ -6,7 +6,8 @@ features. Your transport/cache/repro/e2e scaffolding is genuinely strong — the
 is to make the **real layers** compose through it, ship the frontend, and make the
 demo reliable. You own the golden-path integration test.
 
-Branch: `codex`. Owns: `api/`, `web/`, `pipeline/run.py`, `Makefile`,
+Target: the implementer on branch **`codex`** (PR #1, "P4: App, pipeline integration, and offline demo").
+Owns: `api/`, `web/`, `pipeline/run.py`, `Makefile`,
 `pyproject.toml`, `demo/`, `contracts.py` (canonical owner). Never edit other
 streams' internals (`ingest/`, `schema/`, `design/`, `stats/`, `viz/`, `narrative/`, `prov/`).
 

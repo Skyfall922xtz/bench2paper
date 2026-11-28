@@ -6,7 +6,8 @@ figure engine you own, make it deterministic and thread-safe, render from the
 canonical `Stats` payloads, and prove reproducibility. Your `viz/themes.py` and
 computed `stats_fixture.py` are excellent — build on them, do not duplicate P4.
 
-Branch: `TRAE-B`. Owns: `viz/`, `narrative/`, `prov/`, `qc/compliance.py`,
+Target: the implementer on branch **`TRAE-B`** (PR #2, "P3: figure engine + paper + bundle").
+Owns: `viz/`, `narrative/`, `prov/`, `qc/compliance.py`,
 `tests/test_viz.py`. Never edit `ingest/`, `design/`, `stats/`, `api/`, `web/`, `contracts.py`.
 
 ## Hard rules (from AGENTS.md)
