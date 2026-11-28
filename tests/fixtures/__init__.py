@@ -1,0 +1,1 @@
+"""Hand-built fixtures for the P3 figure engine (see stats_fixture.py)."""

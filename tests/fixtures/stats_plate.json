@@ -1,0 +1,1018 @@
+{
+  "design": {
+    "blocking": "plate",
+    "decisions": [
+      {
+        "alternatives": [],
+        "choice": "biological replicate = mouse",
+        "confidence": 0.98,
+        "reason": "ID pattern M#-W# nests wells within mice",
+        "stage": "design"
+      },
+      {
+        "alternatives": [],
+        "choice": "time course, not endpoint",
+        "confidence": 0.95,
+        "reason": "five sheets T0..T24 share subject IDs",
+        "stage": "design"
+      }
+    ],
+    "factors": {
+      "Arm": [
+        "Vehicle",
+        "Drug"
+      ],
+      "Time [h]": [
+        "0.0",
+        "2.0",
+        "4.0",
+        "8.0",
+        "24.0"
+      ]
+    },
+    "paired": false,
+    "replication": {
+      "biological": "mouse",
+      "n_biological": 6,
+      "n_technical": 4,
+      "nesting": "wells nested in mice",
+      "technical": "well"
+    },
+    "response": "Abs 450",
+    "response_unit": "AU",
+    "subject_id": "mouse",
+    "test_family": "two-way ANOVA (arm x time)",
+    "time_factor": "Time",
+    "time_unit": "h"
+  },
+  "stats": {
+    "alt": {
+      "alt": null,
+      "assumptions": {},
+      "ci": [
+        0.0,
+        0.0
+      ],
+      "comparisons": [],
+      "correction": null,
+      "decisions": [],
+      "df": [
+        46
+      ],
+      "dose_fit": null,
+      "dose_points": [],
+      "dose_unit": null,
+      "effect_name": "Cohen's d",
+      "effect_size": 1.2560166949898606,
+      "groups": [],
+      "notes": {
+        "n": "24",
+        "replicate_type": "technical (pseudo-replicated)"
+      },
+      "p": 7.465886950702293e-05,
+      "plate": [],
+      "statistic": 4.350969461754361,
+      "test": "unpaired t-test (well-level, naive)",
+      "timecourse": []
+    },
+    "assumptions": {
+      "equal_variance": false,
+      "normality": true
+    },
+    "ci": [
+      -0.034767920859960944,
+      0.8464020474343887
+    ],
+    "comparisons": [
+      {
+        "a": "Vehicle",
+        "b": "Drug",
+        "p": 0.0672477910442538,
+        "p_adj": 0.0672477910442538,
+        "significant": false,
+        "test": "unpaired t-test"
+      }
+    ],
+    "correction": "none (two arms)",
+    "decisions": [
+      {
+        "alternatives": [],
+        "choice": "honest test = mouse-level mixed/ANOVA",
+        "confidence": 0.97,
+        "reason": "wells are technical replicates; mouse is the experimental unit",
+        "stage": "stats"
+      },
+      {
+        "alternatives": [],
+        "choice": "seed=20261128",
+        "confidence": 1.0,
+        "reason": "naive p=7.466e-05 < 0.005, honest p=0.06725 > 0.05",
+        "stage": "stats"
+      }
+    ],
+    "df": [
+      1.0,
+      50.0
+    ],
+    "dose_fit": null,
+    "dose_points": [],
+    "dose_unit": null,
+    "effect_name": "partial eta squared",
+    "effect_size": 0.2839653591905165,
+    "groups": [
+      {
+        "label": "Vehicle",
+        "mean": 0.7785597837171926,
+        "n": 6,
+        "sd": 0.16951578850160284,
+        "sem": 0.06920453086241313,
+        "values": [
+          0.9881137077254367,
+          0.6031587866094585,
+          0.5846093888393721,
+          0.8922451125810463,
+          0.708354442325968,
+          0.8948772642218742
+        ]
+      },
+      {
+        "label": "Drug",
+        "mean": 1.1843768470044065,
+        "n": 6,
+        "sd": 0.4537217026343122,
+        "sem": 0.1852311094468112,
+        "values": [
+          1.397144169547125,
+          0.8660736479859038,
+          0.5705413275788646,
+          1.7695854333922394,
+          0.9735490103344429,
+          1.5293674931878631
+        ]
+      }
+    ],
+    "notes": {
+      "correction": "none",
+      "error": "SEM",
+      "honest_p": "0.06725",
+      "n": "6",
+      "naive_p": "7.466e-05",
+      "posthoc": "Tukey",
+      "replicate_type": "biological"
+    },
+    "p": 4.763933619495475e-05,
+    "plate": [
+      {
+        "col": 1,
+        "role": "negative",
+        "row": "A",
+        "value": 0.06212858346495664,
+        "well": "A1"
+      },
+      {
+        "col": 2,
+        "role": "blank",
+        "row": "A",
+        "value": 0.027149242035507712,
+        "well": "A2"
+      },
+      {
+        "col": 3,
+        "role": "sample",
+        "row": "A",
+        "value": 0.6349704494017565,
+        "well": "A3"
+      },
+      {
+        "col": 4,
+        "role": "sample",
+        "row": "A",
+        "value": 0.6046039115427302,
+        "well": "A4"
+      },
+      {
+        "col": 5,
+        "role": "sample",
+        "row": "A",
+        "value": 0.6019943728917933,
+        "well": "A5"
+      },
+      {
+        "col": 6,
+        "role": "sample",
+        "row": "A",
+        "value": 0.5144512973788129,
+        "well": "A6"
+      },
+      {
+        "col": 7,
+        "role": "sample",
+        "row": "A",
+        "value": 0.5851021895879078,
+        "well": "A7"
+      },
+      {
+        "col": 8,
+        "role": "sample",
+        "row": "A",
+        "value": 0.7720177596455561,
+        "well": "A8"
+      },
+      {
+        "col": 9,
+        "role": "sample",
+        "row": "A",
+        "value": 0.6691571526041279,
+        "well": "A9"
+      },
+      {
+        "col": 10,
+        "role": "sample",
+        "row": "A",
+        "value": 0.8127787567626255,
+        "well": "A10"
+      },
+      {
+        "col": 11,
+        "role": "blank",
+        "row": "A",
+        "value": 0.018044457984548002,
+        "well": "A11"
+      },
+      {
+        "col": 12,
+        "role": "positive",
+        "row": "A",
+        "value": 1.1814856859169862,
+        "well": "A12"
+      },
+      {
+        "col": 1,
+        "role": "negative",
+        "row": "B",
+        "value": 0.045382122593680456,
+        "well": "B1"
+      },
+      {
+        "col": 2,
+        "role": "blank",
+        "row": "B",
+        "value": 0.011636258576899346,
+        "well": "B2"
+      },
+      {
+        "col": 3,
+        "role": "sample",
+        "row": "B",
+        "value": 0.6423545828591681,
+        "well": "B3"
+      },
+      {
+        "col": 4,
+        "role": "sample",
+        "row": "B",
+        "value": 0.7245338783586118,
+        "well": "B4"
+      },
+      {
+        "col": 5,
+        "role": "sample",
+        "row": "B",
+        "value": 0.7235386366623708,
+        "well": "B5"
+      },
+      {
+        "col": 6,
+        "role": "sample",
+        "row": "B",
+        "value": 0.6303540745520634,
+        "well": "B6"
+      },
+      {
+        "col": 7,
+        "role": "sample",
+        "row": "B",
+        "value": 0.6122191397288208,
+        "well": "B7"
+      },
+      {
+        "col": 8,
+        "role": "sample",
+        "row": "B",
+        "value": 0.5959233309055243,
+        "well": "B8"
+      },
+      {
+        "col": 9,
+        "role": "sample",
+        "row": "B",
+        "value": 0.7550876456274479,
+        "well": "B9"
+      },
+      {
+        "col": 10,
+        "role": "sample",
+        "row": "B",
+        "value": 0.6966923446136665,
+        "well": "B10"
+      },
+      {
+        "col": 11,
+        "role": "blank",
+        "row": "B",
+        "value": 0.012601406691187575,
+        "well": "B11"
+      },
+      {
+        "col": 12,
+        "role": "positive",
+        "row": "B",
+        "value": 1.2392294668971582,
+        "well": "B12"
+      },
+      {
+        "col": 1,
+        "role": "negative",
+        "row": "C",
+        "value": 0.06340908398740826,
+        "well": "C1"
+      },
+      {
+        "col": 2,
+        "role": "blank",
+        "row": "C",
+        "value": 0.013296643112375021,
+        "well": "C2"
+      },
+      {
+        "col": 3,
+        "role": "sample",
+        "row": "C",
+        "value": 0.7533816072989158,
+        "well": "C3"
+      },
+      {
+        "col": 4,
+        "role": "sample",
+        "row": "C",
+        "value": 0.6480827676822771,
+        "well": "C4"
+      },
+      {
+        "col": 5,
+        "role": "sample",
+        "row": "C",
+        "value": 0.6740389795092041,
+        "well": "C5"
+      },
+      {
+        "col": 6,
+        "role": "sample",
+        "row": "C",
+        "value": 0.694562722228897,
+        "well": "C6"
+      },
+      {
+        "col": 7,
+        "role": "sample",
+        "row": "C",
+        "value": 0.7398655621400451,
+        "well": "C7"
+      },
+      {
+        "col": 8,
+        "role": "sample",
+        "row": "C",
+        "value": 0.7726383205007256,
+        "well": "C8"
+      },
+      {
+        "col": 9,
+        "role": "sample",
+        "row": "C",
+        "value": 0.7380346886010937,
+        "well": "C9"
+      },
+      {
+        "col": 10,
+        "role": "sample",
+        "row": "C",
+        "value": 0.6531329249719092,
+        "well": "C10"
+      },
+      {
+        "col": 11,
+        "role": "blank",
+        "row": "C",
+        "value": 0.019876218343913742,
+        "well": "C11"
+      },
+      {
+        "col": 12,
+        "role": "positive",
+        "row": "C",
+        "value": 1.220627830828527,
+        "well": "C12"
+      },
+      {
+        "col": 1,
+        "role": "negative",
+        "row": "D",
+        "value": 0.05618815528883763,
+        "well": "D1"
+      },
+      {
+        "col": 2,
+        "role": "blank",
+        "row": "D",
+        "value": 0.027624779696102254,
+        "well": "D2"
+      },
+      {
+        "col": 3,
+        "role": "sample",
+        "row": "D",
+        "value": 0.6810016819996703,
+        "well": "D3"
+      },
+      {
+        "col": 4,
+        "role": "sample",
+        "row": "D",
+        "value": 0.7151572943999731,
+        "well": "D4"
+      },
+      {
+        "col": 5,
+        "role": "sample",
+        "row": "D",
+        "value": 0.8253573870015148,
+        "well": "D5"
+      },
+      {
+        "col": 6,
+        "role": "sample",
+        "row": "D",
+        "value": 0.6404310225787464,
+        "well": "D6"
+      },
+      {
+        "col": 7,
+        "role": "sample",
+        "row": "D",
+        "value": 0.7068457423488714,
+        "well": "D7"
+      },
+      {
+        "col": 8,
+        "role": "sample",
+        "row": "D",
+        "value": 0.8040489466802062,
+        "well": "D8"
+      },
+      {
+        "col": 9,
+        "role": "sample",
+        "row": "D",
+        "value": 0.7504199219328612,
+        "well": "D9"
+      },
+      {
+        "col": 10,
+        "role": "sample",
+        "row": "D",
+        "value": 0.8461799957708417,
+        "well": "D10"
+      },
+      {
+        "col": 11,
+        "role": "blank",
+        "row": "D",
+        "value": 0.01286828259788738,
+        "well": "D11"
+      },
+      {
+        "col": 12,
+        "role": "positive",
+        "row": "D",
+        "value": 1.162358698225804,
+        "well": "D12"
+      },
+      {
+        "col": 1,
+        "role": "negative",
+        "row": "E",
+        "value": 0.06748286594228446,
+        "well": "E1"
+      },
+      {
+        "col": 2,
+        "role": "blank",
+        "row": "E",
+        "value": 0.01782563672957075,
+        "well": "E2"
+      },
+      {
+        "col": 3,
+        "role": "sample",
+        "row": "E",
+        "value": 0.5851190708132799,
+        "well": "E3"
+      },
+      {
+        "col": 4,
+        "role": "sample",
+        "row": "E",
+        "value": 0.8172078456699459,
+        "well": "E4"
+      },
+      {
+        "col": 5,
+        "role": "sample",
+        "row": "E",
+        "value": 0.727490384919483,
+        "well": "E5"
+      },
+      {
+        "col": 6,
+        "role": "sample",
+        "row": "E",
+        "value": 0.7038772038877998,
+        "well": "E6"
+      },
+      {
+        "col": 7,
+        "role": "sample",
+        "row": "E",
+        "value": 0.7730221200808138,
+        "well": "E7"
+      },
+      {
+        "col": 8,
+        "role": "sample",
+        "row": "E",
+        "value": 0.7284879121100449,
+        "well": "E8"
+      },
+      {
+        "col": 9,
+        "role": "sample",
+        "row": "E",
+        "value": 0.8940349797331725,
+        "well": "E9"
+      },
+      {
+        "col": 10,
+        "role": "sample",
+        "row": "E",
+        "value": 0.8451846811963395,
+        "well": "E10"
+      },
+      {
+        "col": 11,
+        "role": "blank",
+        "row": "E",
+        "value": 0.023489625976709522,
+        "well": "E11"
+      },
+      {
+        "col": 12,
+        "role": "positive",
+        "row": "E",
+        "value": 1.2521159158514399,
+        "well": "E12"
+      },
+      {
+        "col": 1,
+        "role": "negative",
+        "row": "F",
+        "value": 0.05622948855637826,
+        "well": "F1"
+      },
+      {
+        "col": 2,
+        "role": "blank",
+        "row": "F",
+        "value": 0.01499147285731581,
+        "well": "F2"
+      },
+      {
+        "col": 3,
+        "role": "sample",
+        "row": "F",
+        "value": 0.7883435604096688,
+        "well": "F3"
+      },
+      {
+        "col": 4,
+        "role": "sample",
+        "row": "F",
+        "value": 0.8510372788346291,
+        "well": "F4"
+      },
+      {
+        "col": 5,
+        "role": "sample",
+        "row": "F",
+        "value": 0.7690462134138367,
+        "well": "F5"
+      },
+      {
+        "col": 6,
+        "role": "sample",
+        "row": "F",
+        "value": 0.7755575174455432,
+        "well": "F6"
+      },
+      {
+        "col": 7,
+        "role": "sample",
+        "row": "F",
+        "value": 0.8035421146568129,
+        "well": "F7"
+      },
+      {
+        "col": 8,
+        "role": "sample",
+        "row": "F",
+        "value": 0.9165480692189313,
+        "well": "F8"
+      },
+      {
+        "col": 9,
+        "role": "sample",
+        "row": "F",
+        "value": 1.0209666607840944,
+        "well": "F9"
+      },
+      {
+        "col": 10,
+        "role": "sample",
+        "row": "F",
+        "value": 0.863494137861325,
+        "well": "F10"
+      },
+      {
+        "col": 11,
+        "role": "blank",
+        "row": "F",
+        "value": 0.02014269265355391,
+        "well": "F11"
+      },
+      {
+        "col": 12,
+        "role": "positive",
+        "row": "F",
+        "value": 1.1991261573979533,
+        "well": "F12"
+      },
+      {
+        "col": 1,
+        "role": "negative",
+        "row": "G",
+        "value": 0.03876936641511776,
+        "well": "G1"
+      },
+      {
+        "col": 2,
+        "role": "blank",
+        "row": "G",
+        "value": 0.02660066960761782,
+        "well": "G2"
+      },
+      {
+        "col": 3,
+        "role": "sample",
+        "row": "G",
+        "value": 0.7550599818912779,
+        "well": "G3"
+      },
+      {
+        "col": 4,
+        "role": "sample",
+        "row": "G",
+        "value": 0.9192966627983054,
+        "well": "G4"
+      },
+      {
+        "col": 5,
+        "role": "sample",
+        "row": "G",
+        "value": 0.7810903427075162,
+        "well": "G5"
+      },
+      {
+        "col": 6,
+        "role": "sample",
+        "row": "G",
+        "value": 0.8720134785924681,
+        "well": "G6"
+      },
+      {
+        "col": 7,
+        "role": "sample",
+        "row": "G",
+        "value": 0.8229926898382733,
+        "well": "G7"
+      },
+      {
+        "col": 8,
+        "role": "sample",
+        "row": "G",
+        "value": 0.9317284502873927,
+        "well": "G8"
+      },
+      {
+        "col": 9,
+        "role": "sample",
+        "row": "G",
+        "value": 0.8745600069463082,
+        "well": "G9"
+      },
+      {
+        "col": 10,
+        "role": "sample",
+        "row": "G",
+        "value": 0.9514132357285724,
+        "well": "G10"
+      },
+      {
+        "col": 11,
+        "role": "blank",
+        "row": "G",
+        "value": 0.010098434625647575,
+        "well": "G11"
+      },
+      {
+        "col": 12,
+        "role": "positive",
+        "row": "G",
+        "value": 1.1959297792667019,
+        "well": "G12"
+      },
+      {
+        "col": 1,
+        "role": "negative",
+        "row": "H",
+        "value": 0.04058067085194995,
+        "well": "H1"
+      },
+      {
+        "col": 2,
+        "role": "blank",
+        "row": "H",
+        "value": 0.02688297765175715,
+        "well": "H2"
+      },
+      {
+        "col": 3,
+        "role": "sample",
+        "row": "H",
+        "value": 0.7890194801440275,
+        "well": "H3"
+      },
+      {
+        "col": 4,
+        "role": "sample",
+        "row": "H",
+        "value": 0.922888202839182,
+        "well": "H4"
+      },
+      {
+        "col": 5,
+        "role": "sample",
+        "row": "H",
+        "value": 0.8887340561378617,
+        "well": "H5"
+      },
+      {
+        "col": 6,
+        "role": "sample",
+        "row": "H",
+        "value": 0.9231648484344993,
+        "well": "H6"
+      },
+      {
+        "col": 7,
+        "role": "sample",
+        "row": "H",
+        "value": 0.9974326338103175,
+        "well": "H7"
+      },
+      {
+        "col": 8,
+        "role": "sample",
+        "row": "H",
+        "value": 0.941709665088736,
+        "well": "H8"
+      },
+      {
+        "col": 9,
+        "role": "sample",
+        "row": "H",
+        "value": 0.9464068700411886,
+        "well": "H9"
+      },
+      {
+        "col": 10,
+        "role": "sample",
+        "row": "H",
+        "value": 0.9069885082348689,
+        "well": "H10"
+      },
+      {
+        "col": 11,
+        "role": "blank",
+        "row": "H",
+        "value": 0.02826173577559756,
+        "well": "H11"
+      },
+      {
+        "col": 12,
+        "role": "positive",
+        "row": "H",
+        "value": 1.1931366613992866,
+        "well": "H12"
+      }
+    ],
+    "statistic": 19.8290238353197,
+    "test": "two-way ANOVA",
+    "timecourse": [
+      {
+        "groups": [
+          {
+            "label": "Vehicle",
+            "mean": 0.48928410883877227,
+            "n": 6,
+            "sd": 0.16478858862438958,
+            "sem": 0.06727465959385984,
+            "values": [
+              0.6943892788376367,
+              0.3271007931199076,
+              0.29858028084485044,
+              0.5996279470602821,
+              0.4127133124684331,
+              0.6032930407015236
+            ]
+          },
+          {
+            "label": "Drug",
+            "mean": 0.8766923263605028,
+            "n": 6,
+            "sd": 0.44242113969275254,
+            "sem": 0.18061767394464018,
+            "values": [
+              1.0630336166639305,
+              0.5628011327681773,
+              0.29992365408001176,
+              1.4661745314747046,
+              0.6524311736093883,
+              1.2157898495668045
+            ]
+          }
+        ],
+        "t": 0.0
+      },
+      {
+        "groups": [
+          {
+            "label": "Vehicle",
+            "mean": 0.545323324097496,
+            "n": 6,
+            "sd": 0.18306234289153195,
+            "sem": 0.07473488853377742,
+            "values": [
+              0.7588454632522847,
+              0.36494900499063493,
+              0.3457539414705997,
+              0.678233422213283,
+              0.43682338533227877,
+              0.6873347273258945
+            ]
+          },
+          {
+            "label": "Drug",
+            "mean": 0.9306209476272408,
+            "n": 6,
+            "sd": 0.4450195995094818,
+            "sem": 0.18167849072265893,
+            "values": [
+              1.1184599183240311,
+              0.6262985041901867,
+              0.3353682314437375,
+              1.5237844100834392,
+              0.7168522283244345,
+              1.2629623933976157
+            ]
+          }
+        ],
+        "t": 2.0
+      },
+      {
+        "groups": [
+          {
+            "label": "Vehicle",
+            "mean": 0.5984536350131879,
+            "n": 6,
+            "sd": 0.16256953618861814,
+            "sem": 0.06636873523050647,
+            "values": [
+              0.7971952794216036,
+              0.4430247268828961,
+              0.4108088747058942,
+              0.7063458816971813,
+              0.5142707353292284,
+              0.719076312042324
+            ]
+          },
+          {
+            "label": "Drug",
+            "mean": 0.967220224760529,
+            "n": 6,
+            "sd": 0.43794684928115374,
+            "sem": 0.1787910525330661,
+            "values": [
+              1.172054962367603,
+              0.6967011476664408,
+              0.3447989045014382,
+              1.5080211033413682,
+              0.7641722957642888,
+              1.3175729349220353
+            ]
+          }
+        ],
+        "t": 4.0
+      },
+      {
+        "groups": [
+          {
+            "label": "Vehicle",
+            "mean": 0.6822607959103193,
+            "n": 6,
+            "sd": 0.154538523089802,
+            "sem": 0.0630900878622219,
+            "values": [
+              0.8835302777493522,
+              0.5093741097017622,
+              0.5317692853969118,
+              0.8036316201110717,
+              0.6063646736881692,
+              0.7588948088146488
+            ]
+          },
+          {
+            "label": "Drug",
+            "mean": 1.060493799248191,
+            "n": 6,
+            "sd": 0.4367245949490935,
+            "sem": 0.17829206929149047,
+            "values": [
+              1.244388642288037,
+              0.7943445256227681,
+              0.4553052828636886,
+              1.6242353026425644,
+              0.8419158639457973,
+              1.4027731781262913
+            ]
+          }
+        ],
+        "t": 8.0
+      },
+      {
+        "groups": [
+          {
+            "label": "Vehicle",
+            "mean": 0.7785597837171926,
+            "n": 6,
+            "sd": 0.16951578850160284,
+            "sem": 0.06920453086241313,
+            "values": [
+              0.9881137077254367,
+              0.6031587866094585,
+              0.5846093888393721,
+              0.8922451125810463,
+              0.708354442325968,
+              0.8948772642218742
+            ]
+          },
+          {
+            "label": "Drug",
+            "mean": 1.1843768470044065,
+            "n": 6,
+            "sd": 0.4537217026343122,
+            "sem": 0.1852311094468112,
+            "values": [
+              1.397144169547125,
+              0.8660736479859038,
+              0.5705413275788646,
+              1.7695854333922394,
+              0.9735490103344429,
+              1.5293674931878631
+            ]
+          }
+        ],
+        "t": 24.0
+      }
+    ]
+  }
+}
