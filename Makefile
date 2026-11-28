@@ -1,0 +1,47 @@
+UV ?= uv
+NPM ?= npm
+PYTHON ?= 3.13
+-include .env
+
+BENCH2PAPER_DATA_DIR ?= .bench2paper
+UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
+npm_config_cache ?= $(CURDIR)/.cache/npm
+PLAYWRIGHT_BROWSERS_PATH ?= $(CURDIR)/.cache/playwright
+MPLCONFIGDIR ?= $(CURDIR)/.cache/matplotlib
+XDG_CACHE_HOME ?= $(CURDIR)/.cache
+export BENCH2PAPER_DATA_DIR UV_CACHE_DIR npm_config_cache PLAYWRIGHT_BROWSERS_PATH MPLCONFIGDIR XDG_CACHE_HOME
+export BENCH2PAPER_RUNNER BENCH2PAPER_RUNNER_REVISION DEMO_MODE
+
+RUN = $(UV) run --locked --no-sync
+
+.PHONY: setup setup-offline fixtures dev demo1 prewarm test e2e
+
+setup:
+	$(UV) sync --locked --python $(PYTHON)
+	$(NPM) --prefix web ci
+	cd web && $(NPM) exec -- playwright install chromium
+
+setup-offline:
+	$(UV) sync --offline --locked --python $(PYTHON)
+	$(NPM) --prefix web ci --offline
+	cd web && node -e 'require("playwright").chromium.launch().then(browser => browser.close()).catch(error => { console.error(error); process.exitCode = 1 })'
+
+fixtures:
+	$(RUN) python -m demo.fixtures "$(BENCH2PAPER_DATA_DIR)/fixtures"
+
+dev: fixtures
+	$(RUN) python -m demo.dev
+
+demo1:
+	$(RUN) python -m demo.checks demo1
+
+prewarm:
+	$(RUN) python -m demo.checks prewarm
+
+test:
+	$(RUN) pytest -q
+	$(NPM) --prefix web run build
+
+e2e: test
+	$(RUN) python -m demo.checks e2e
+	cd web && $(NPM) exec -- playwright test

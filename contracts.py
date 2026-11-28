@@ -63,7 +63,7 @@ class Comparison:
     unit: str
     estimate: float | None = None
     ci: tuple[float, float] | None = None
-    df: int | None = None
+    df: int | float | None = None
 
 
 @dataclass(slots=True)
