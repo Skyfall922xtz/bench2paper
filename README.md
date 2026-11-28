@@ -22,6 +22,8 @@ The workbench uses the canonical engines:
 | P3 figures and paper | Public renderers in `viz`, figure checks in `qc.compliance`, manuscript text in `narrative.templates`, and figure exports plus pixel hashes in `prov.bundle`. |
 | P4 orchestration | `pipeline.run:run_pipeline` composes the layers and packages their output through `contracts.Runner`. |
 
+Ct uploads are analyzed separately by target. Use JSON job config `target` to choose the overview target.
+
 Install or merge the canonical P2 and P3 packages to run the complete pipeline. If a required stage is absent or incompatible, the job stops at that stage and shows the error alongside completed decisions.
 
 ## Acceptance and offline demo

@@ -63,9 +63,9 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   const rerun = page.waitForResponse((response) => response.url().endsWith('/jobs') && response.request().method() === 'POST');
   await page.getByLabel('Figure template').selectOption('acs');
   expect((await rerun).status()).toBe(202);
+  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7', { timeout: 45_000 });
   await expect(page.getByText('Live analysis', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Figure template')).toHaveValue('acs');
-  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7', { timeout: 45_000 });
 });
 
 test('lets users recover from an unsupported file on a small screen', async ({ page }) => {

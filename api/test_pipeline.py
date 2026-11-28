@@ -35,6 +35,20 @@ def test_canonical_demo_fixtures_and_tier_three_adapter(tmp_path):
     assert all(Path(dataset.path).name == dataset.path for dataset in (plate, ct, unknown))
 
 
+def test_canonical_ct_targets_are_sent_to_p2_as_separate_paired_assays():
+    source = run._read_source(DATA_DIR / "qpcr_ct.csv")
+    stages = P2Stages()
+    engine = stages.combined()
+    if engine is None:
+        pytest.skip("P2 engine has not landed in this checkout")
+    targets = sorted({row["Target"] for row in source.records})
+    design, stats = run._run_p2(stages, engine, source, {"target": targets[-1]})
+    assert design.pairing and design.replication.n_bio == 8
+    assert f"Target {targets[0]}" in stats.effects
+    assert targets[-1] in design.decisions[-1].what
+
+
+
 def test_missing_p2_fails_at_design_after_real_ingest(tmp_path, monkeypatch):
     monkeypatch.setenv("BENCH2PAPER_P2_DESIGN", "_absent_p2_design:infer_design")
     trace = []
@@ -80,6 +94,7 @@ def test_production_runner_completes_transport_with_canonical_stage_boundaries(t
         assert decisions[-1].stage == "bundle"
         return Bundle("", "", "", input_hashes=input_hashes, figure_hashes={"test": "a" * 64})
 
+    monkeypatch.setattr(P2Stages, "combined", lambda self: None)
     monkeypatch.setattr(P2Stages, "infer", infer)
     monkeypatch.setattr(P2Stages, "analyze", analyze)
     monkeypatch.setattr(run.P3Stages, "render", render)
