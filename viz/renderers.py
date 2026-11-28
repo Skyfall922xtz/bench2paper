@@ -13,7 +13,6 @@ alone -- the backbone of the reproducibility bundle.
 from __future__ import annotations
 
 import re
-import threading
 
 import matplotlib as mpl
 import numpy as np
@@ -21,6 +20,7 @@ from matplotlib.figure import Figure as MplFigure
 
 from contracts import Design, Figure, Stats
 from viz.themes import (
+    RENDER_LOCK,
     Theme,
     diverging_cmap,
     get_theme,
@@ -29,9 +29,6 @@ from viz.themes import (
     style_axes,
     theme_rcparams,
 )
-
-# AGENTS.md: thread-safe rendering uses OO Figure + rc_context + a lock.
-_RENDER_LOCK = threading.Lock()
 
 
 # --------------------------------------------------------------------------- #
@@ -144,8 +141,8 @@ def _plot_box(ax, data: dict, theme: Theme) -> None:
     # Make pseudo-replication legible: naive (well-level) vs honest (mouse-level).
     pseudo = data.get("pseudo")
     if pseudo:
-        ax.text(0.02, 0.98, f"naive {pseudo['naive']} (wells)\nhonest {pseudo['honest']} (mice)",
-                transform=ax.transAxes, va="top", ha="left", fontsize=theme.tick_pt,
+        ax.text(0.02, 0.02, f"naive {pseudo['naive']} (wells) vs honest {pseudo['honest']} (mice)",
+                transform=ax.transAxes, va="bottom", ha="left", fontsize=theme.tick_pt,
                 color="black")
 
     all_vals = np.concatenate(values)
@@ -229,7 +226,7 @@ _PLOTTERS = {"line": _plot_line, "box": _plot_box, "heatmap": _plot_heatmap, "4p
 # --------------------------------------------------------------------------- #
 def _figure_from_spec(spec: dict, caption: str) -> tuple[Figure, MplFigure]:
     theme = get_theme(spec["template"])
-    with _RENDER_LOCK, mpl.rc_context(theme_rcparams(theme)):
+    with RENDER_LOCK, mpl.rc_context(theme_rcparams(theme)):
         fig, ax = new_figure(theme, span=spec.get("span", "single"),
                              height_mm=spec.get("height_mm"))
         _PLOTTERS[spec["kind"]](ax, spec["data"], theme)

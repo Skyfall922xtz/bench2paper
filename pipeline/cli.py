@@ -113,14 +113,14 @@ def cmd_figure(args) -> int:
     if args.fixture:
         from tests.fixtures import stats_fixture as F
 
+        plate_in = [F.HERE / "stats_plate.json", F.DATA / "plate_run_07.xlsx"]
+        dose_in = [F.HERE / "stats_dose.json", F.DATA / "unknown_a.txt"]
         if args.fixture == "plate":
-            sources, inputs = [F.build_plate()], [F.HERE / "stats_plate.json"]
+            sources, inputs = [F.build_plate()], plate_in
         elif args.fixture == "dose":
-            sources, inputs = [F.build_dose()], [F.HERE / "stats_dose.json"]
+            sources, inputs = [F.build_dose()], dose_in
         else:
-            sources, inputs = [F.build_plate(), F.build_dose()], [
-                F.HERE / "stats_plate.json", F.HERE / "stats_dose.json"
-            ]
+            sources, inputs = [F.build_plate(), F.build_dose()], plate_in + dose_in
     elif args.input:
         path = Path(args.input)
         if not path.exists():

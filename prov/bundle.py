@@ -152,9 +152,7 @@ def build_bundle(
         "input_hashes": input_hashes,
         "decision_log": [to_dict(d) for d in decisions],
     }
-    (out_dir / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
-    )
+    (out_dir / "manifest.json").write_text(to_json(manifest), encoding="utf-8")
     (out_dir / "requirements.txt").write_text(pinned_requirements(), encoding="utf-8")
     (out_dir / "reproduce.py").write_text(REPRODUCE_PY, encoding="utf-8")
     (out_dir / "decision_log.json").write_text(to_json(decisions), encoding="utf-8")

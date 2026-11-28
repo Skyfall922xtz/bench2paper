@@ -59,6 +59,8 @@ def run_figure(
     input_hashes: dict[str, str],
     repo_root: str | Path,
 ) -> dict:
+    if not sources:
+        raise ValueError("run_figure requires at least one (Design, Stats) source")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     fig_dir = out_dir / "figures"

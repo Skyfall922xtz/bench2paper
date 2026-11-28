@@ -6,7 +6,7 @@ All use ``bbox_inches="tight"`` with a fixed pad.
 Nondeterminism is stripped:
   * PNG/SVG ``metadata={"Date": None}``
   * PDF ``CreationDate``/``ModDate`` removed
-  * a fixed ``svg.hashsalt`` (set in :func:`viz.themes.apply_theme`)
+  * a fixed ``svg.hashsalt`` (set in :func:`viz.themes.theme_rcparams`)
 
 Reproducibility is verified by hashing the rendered *pixel buffer*, never the
 output file (file containers carry timestamps/compression that vary).
@@ -22,7 +22,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure as MplFigure
 
-from viz.themes import Theme, theme_rcparams
+from viz.themes import RENDER_LOCK, Theme, theme_rcparams
 
 FORMATS = ("png", "svg", "pdf", "tiff")
 
@@ -31,9 +31,10 @@ def buffer_hash(fig: MplFigure, dpi: int = 600) -> str:
     """SHA-256 of the rendered RGBA pixel buffer at a fixed DPI."""
     if not isinstance(fig.canvas, FigureCanvasAgg):
         FigureCanvasAgg(fig)  # savefig may have swapped in a vector canvas
-    fig.set_dpi(dpi)
-    fig.canvas.draw()
-    buf = np.asarray(fig.canvas.buffer_rgba())
+    with RENDER_LOCK:
+        fig.set_dpi(dpi)
+        fig.canvas.draw()
+        buf = np.asarray(fig.canvas.buffer_rgba())
     return hashlib.sha256(buf.tobytes()).hexdigest()
 
 
@@ -47,8 +48,8 @@ def export_figure(fig: MplFigure, out_dir: str | Path, stem: str, theme: Theme,
     paths: dict[str, str] = {}
 
     # Scope the theme rcParams during export too (svg.hashsalt, pdf.fonttype,
-    # savefig.dpi) -- globals are never mutated, so this is thread-safe.
-    with mpl.rc_context(theme_rcparams(theme)):
+    # savefig.dpi); serialize with the render lock so concurrent jobs don't race.
+    with RENDER_LOCK, mpl.rc_context(theme_rcparams(theme)):
         png = out_dir / f"{stem}.png"
         fig.savefig(png, dpi=dpi, metadata={"Date": None}, **tight)
         paths["png"] = str(png)

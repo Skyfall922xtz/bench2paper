@@ -17,12 +17,18 @@ matplotlib state and every render is deterministic.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 
 import matplotlib as mpl
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
+
+# Shared render lock: rendering AND export/draw are serialized so concurrent
+# jobs cannot race on matplotlib's transient global state (font cache, etc.).
+# Reentrant so a locked path may safely call another locked helper.
+RENDER_LOCK = threading.RLock()
 
 # Okabe & Ito (2008) universal-design palette.
 OKABE_ITO: tuple[str, ...] = (

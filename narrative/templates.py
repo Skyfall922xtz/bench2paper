@@ -108,10 +108,10 @@ def figure_caption(kind: str, design: Design, stats: Stats, index: int = 1) -> s
             f"Figure {index}. Z-scored {resp} across the plate (n = {nw} wells, "
             f"technical replicates). Standards and blanks are retained for QC."
         )
-    if kind == "4pl":
+    if kind == "4pl" and stats.dose_fit is not None:
         fit = stats.dose_fit
         du = stats.dose_unit or ""
-        ci = fit.ec50_ci if fit else (0, 0)
+        ci = fit.ec50_ci
         return (
             f"Figure {index}. Dose–response of {resp}{ru} versus dose ({du}). Points are "
             f"mean ± SEM (n = {n} {rep} replicates); the line is a four-parameter logistic "
@@ -127,7 +127,7 @@ def results_draft(design: Design, stats: Stats) -> str:
         f"The {stats.test} showed a {sig} effect ({_stat_string(stats)}; "
         f"{stats.effect_name} = {stats.effect_size:.3g})."
     ]
-    if stats.comparisons:
+    if stats.comparisons and stats.ci is not None:
         c = stats.comparisons[0]
         lo, hi = stats.ci
         sentences.append(

@@ -340,14 +340,14 @@ def test_error_bars_failure_when_caption_silent():
 
 def test_colorblind_simulation_okabe_ito():
     colors = list(get_theme("nature").palette[:4])
-    for name, dist, pair in C.simulate_cvd(colors, "line"):
+    for name, dist, pair in C.simulate_cvd(colors):
         assert dist >= C._CVD_MIN_DISTANCE, (name, dist, pair)
 
 
 def test_colorblind_reduces_separation():
     colors = ["#FF0000", "#00FF00"]
     normal = float(np.linalg.norm(C._hex_to_rgb01(colors[0]) - C._hex_to_rgb01(colors[1])))
-    deutan = next(d for n, d, _ in C.simulate_cvd(colors, "box") if n == "deuteranopia")
+    deutan = next(d for n, d, _ in C.simulate_cvd(colors) if n == "deuteranopia")
     assert deutan < normal
 
 

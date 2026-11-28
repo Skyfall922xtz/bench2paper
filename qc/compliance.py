@@ -71,7 +71,7 @@ def _linear_to_srgb(c: np.ndarray) -> np.ndarray:
     return np.where(c <= 0.0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - 0.055)
 
 
-def simulate_cvd(colors: list[str], kind: str) -> list[tuple[str, float, tuple[str, str]]]:
+def simulate_cvd(colors: list[str]) -> list[tuple[str, float, tuple[str, str]]]:
     """Return (cvd_name, min_pairwise_distance, closest_pair) per deficiency."""
     rgb = np.array([_hex_to_rgb01(c) for c in colors])
     lin = _srgb_to_linear(rgb)
@@ -192,7 +192,7 @@ def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[Complianc
     # 8. colorblind simulation
     colors = _series_colors(fig, figure)
     if len(colors) >= 2:
-        for name, dist, pair in simulate_cvd(colors, figure.kind):
+        for name, dist, pair in simulate_cvd(colors):
             add(f"colorblind_{name}", dist >= _CVD_MIN_DISTANCE,
                 f"min pairwise distance {dist:.3f} (limit {_CVD_MIN_DISTANCE}), closest {pair}")
     else:
