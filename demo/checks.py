@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from api.main import Settings, create_app
 from contracts import STAGES, TEMPLATES
 from demo.fixtures import DEMO_NAMES, ensure_fixtures
+from pipeline.adapter_inputs import ARCHIVED_RECIPE, COMPANION, EXAMPLE, HOLDOUT
 
 
 def require(condition: object, description: str) -> None:
@@ -119,11 +120,24 @@ def validate_result(client: TestClient, snapshot: dict, paths: list[Path], *, re
         with ZipFile(BytesIO(download(bundle["archive"]))) as archive:
             require(archive.testzip() is None, f"{name}: reproducibility ZIP is corrupt.")
             require("reproduce.py" in archive.namelist(), f"{name}: reproduce.py is missing.")
+            if name == EXAMPLE:
+                validation_files = {item.as_posix() for item in (ARCHIVED_RECIPE, COMPANION, HOLDOUT)}
+                require(set(manifest["adapter_validation_hashes"]) == validation_files,
+                        f"{name}: the archived validation inputs are incomplete.")
+                for relative, digest in manifest["adapter_validation_hashes"].items():
+                    require(hashlib.sha256(archive.read(relative)).hexdigest() == digest,
+                            f"{name}: validation asset {relative} does not match its checksum.")
+                require(f"data/{EXAMPLE}" not in archive.namelist(),
+                        f"{name}: the archive must validate the actual bundled analysis input.")
             if reproduce:
+                # The archive must choose its recorded engines even if the shell is configured differently.
+                environment = dict(os.environ, BENCH2PAPER_P2_DESIGN="invalid_design:infer",
+                                   BENCH2PAPER_P2_STATS="invalid_stats:analyze")
                 with TemporaryDirectory(prefix="bench2paper-reproduce-") as extracted:
                     archive.extractall(extracted)
                     verified = subprocess.run(
-                        [sys.executable, "reproduce.py"], cwd=extracted, capture_output=True, text=True, timeout=120,
+                        [sys.executable, "reproduce.py"], cwd=extracted, env=environment,
+                        capture_output=True, encoding="utf-8", errors="replace", timeout=180,
                     )
                     require(verified.returncode == 0, f"{name}: reproduction failed: {verified.stdout}{verified.stderr}")
     print("  " + "  ".join(f"{stage} {timings[stage]:.1f} ms" for stage in STAGES))
@@ -152,7 +166,7 @@ def verify_matrix(settings: Settings, fixtures: list[Path], *, offline: bool) ->
             print(f"{template} {label}", flush=True)
             snapshot, elapsed = run(client, inputs, template, "demo" if offline else None)
             print(f"  {snapshot['source']} ({elapsed:.3f}s)", flush=True)
-            reproduce = offline and template == "nature" and len(inputs) == 1 and inputs[0].name == "unknown_a.txt"
+            reproduce = offline and template == "nature" and len(inputs) == 1 and inputs[0].name == EXAMPLE
             validate_result(client, snapshot, inputs, reproduce=reproduce)
 
 

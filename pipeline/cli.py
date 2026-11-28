@@ -1,14 +1,15 @@
-"""Bench2Paper pipeline CLI (P1 slice).
+"""Bench2Paper pipeline CLI.
 
 Subcommands
 -----------
 ingest <file>            Sniff -> schema -> typed Ingest, printed as JSON.
-stats  <file>            Ingest, then hand off to the stats engine (P2) if present.
+stats  <file>            Ingest and run the canonical statistics engine, printed as JSON.
 synth  <a> <b> --holdout <c>   Synthesize a YAML adapter, validate on the held-out
                          third file, register it, and report.
+figure <file>            Render figures, manuscript text, and a reproducibility bundle.
 registry                 List registered adapters.
 
-Exit codes: 0 ok | 2 ingest/adapter error | 3 synthesis/validation error.
+Exit codes: 0 OK | 1 figure review | 2 input/analysis error | 3 synthesis/validation error.
 """
 from __future__ import annotations
 
@@ -17,18 +18,12 @@ import dataclasses
 import json
 import sys
 from pathlib import Path
+from shutil import copyfile
+from zipfile import ZipFile
 
-from contracts import Ingest
-from ingest import file_sha256, ingest_file
+from contracts import Ingest, to_dict, to_json
+from ingest import ingest_file
 from ingest.errors import IngestError, SynthesisError, UnsupportedContainer, ValidationError
-
-
-def _json_default(o):
-    if hasattr(o, "item"):  # numpy scalar
-        return o.item()
-    if isinstance(o, Path):
-        return str(o)
-    return str(o)
 
 
 def ingest_to_dict(ing: Ingest, preview: int = 20) -> dict:
@@ -47,7 +42,9 @@ def ingest_to_dict(ing: Ingest, preview: int = 20) -> dict:
 
 
 def _emit(obj) -> None:
-    print(json.dumps(obj, indent=2, ensure_ascii=False, default=_json_default))
+    # Keep JSON decodable through legacy Windows stdout encodings. The escapes
+    # round-trip to the original Unicode text in every JSON parser.
+    print(json.dumps(to_dict(obj), indent=2, ensure_ascii=True, allow_nan=False))
 
 
 def cmd_ingest(args) -> int:
@@ -57,16 +54,11 @@ def cmd_ingest(args) -> int:
 
 
 def cmd_stats(args) -> int:
-    ing = ingest_file(args.file)
-    payload = ingest_to_dict(ing, args.preview)
-    try:
-        import stats  # noqa: F401  (P2 owns this package)
+    from pipeline.run import analyze_source
 
-        payload["stats_engine"] = "available"
-        # P2 wires the real selector here; P1 only guarantees the Ingest handoff.
-    except ImportError:
-        payload["stats_engine"] = "pending (P2)"
-        print("[stats] stats engine not present yet; emitting Ingest handoff only", file=sys.stderr)
+    ingested, design, stats = analyze_source(Path(args.file), {})
+    payload = ingest_to_dict(ingested, args.preview)
+    payload.update(stats_engine="available", design=design, stats=stats)
     _emit(payload)
     return 0
 
@@ -96,59 +88,127 @@ def cmd_registry(args) -> int:
     return 0
 
 
-def cmd_figure(args) -> int:
-    """P3 figure stage: render journal figures + compliance + paper + bundle.
+def _print_figure_summary(summary, theme) -> int:
+    lines = [
+        f"template : {theme.name}  ({theme.single_mm:g}mm single / {theme.double_mm:g}mm double)",
+        f"figures  : {', '.join(summary['figures'])}",
+    ]
+    lines.extend(f"  {fid}: {', '.join(sorted(files))}" for fid, files in summary["figure_files"].items())
+    lines.extend([
+        f"compliance: {'PASS' if summary['compliance_pass'] else 'FAIL'}",
+        f"bundle   : {summary['bundle_dir']}",
+    ])
+    if archive := summary.get("archive"):
+        lines.append(f"archive  : {archive}")
+    lines.extend([
+        f'reproduce: python "{summary["reproduce_py"]}"',
+        f"methods  : {summary['out_dir']}/methods.txt",
+        "",
+        summary["methods"],
+    ])
+    message = "\n".join(lines)
+    if encoding := sys.stdout.encoding:
+        message = message.encode(encoding, errors="backslashreplace").decode(encoding)
+    print(message)
+    return 0 if summary["compliance_pass"] else 1
 
-    Inputs: a Stats JSON ({"design","stats"}), an instrument file (P1 ingest ->
-    P2 analyze_ingest -> P3), or --fixture {plate,dose,demo}, which runs the
-    same instrument path on the canonical data/ files.
-    """
+
+def _figure_from_input(path: Path, template: str, output: Path) -> dict:
+    from pipeline.run import run_pipeline
+
+    dataset = run_pipeline([path], {}, template, output).datasets[0]
+    report = dataset.report
+    archive = output / dataset.bundle.archive
+    bundle_dir = output / "bundle"
+    figures_dir = output / "figures"
+    figures_dir.mkdir(exist_ok=True)
+    figures = dataset.figures or [dataset.figure]
+    for figure in figures:
+        for relative in figure.files.values():
+            source = output / relative
+            copyfile(source, figures_dir / source.name)
+    with ZipFile(archive) as bundle:
+        bundle.extractall(bundle_dir)
+    (output / "methods.txt").write_text(report.methods + "\n", encoding="utf-8")
+    (output / "results.txt").write_text(report.results + "\n", encoding="utf-8")
+    (output / "compliance.json").write_text(to_json(report.compliance) + "\n", encoding="utf-8")
+    (output / "report.json").write_text(to_json(report) + "\n", encoding="utf-8")
+    return {
+        "figures": [figure.id for figure in figures],
+        "figure_files": {figure.id: figure.files for figure in figures},
+        "compliance_pass": bool(report.compliance) and all(check.passed for check in report.compliance),
+        "bundle_dir": bundle_dir,
+        "archive": archive,
+        "reproduce_py": bundle_dir / dataset.bundle.reproduce_py,
+        "methods": report.methods,
+        "out_dir": output,
+    }
+
+
+def cmd_figure(args) -> int:
+    """Render a raw instrument input or publish already-computed statistics."""
     from contracts import Design, Stats, from_dict
-    from pipeline.figure import hashes_for, run_figure, source_from_instrument
     from viz.themes import get_theme
 
-    repo_root = Path(__file__).resolve().parent.parent
     theme = get_theme(args.template)
+    output = Path(args.out)
+    path = Path(args.input) if args.input else None
 
     try:
         if args.fixture:
             from tests.fixtures import stats_fixture as F
 
-            sources, inputs = F.sources(args.fixture)
-        elif args.input:
-            path = Path(args.input)
-            if not path.exists():
-                print(f"[figure-error] input not found: {path}", file=sys.stderr)
-                return 2
-            if path.suffix.lower() == ".json":
-                data = json.loads(path.read_text(encoding="utf-8"))
-                sources, inputs = [(from_dict(Design, data["design"]),
-                                    from_dict(Stats, data["stats"]))], [path]
+            plate_in = [F.HERE / "stats_plate.json", F.DATA / "plate_run_07.xlsx"]
+            dose_in = [F.HERE / "stats_dose.json", F.DATA / "unknown_a.txt"]
+            if args.fixture == "plate":
+                sources, inputs = [F.build_plate()], plate_in
+            elif args.fixture == "dose":
+                sources, inputs = [F.build_dose()], dose_in
             else:
-                sources, inputs = [source_from_instrument(path)], [path]
+                sources, inputs = [F.build_plate(), F.build_dose()], plate_in + dose_in
+        elif path is None:
+            raise ValueError("Provide an instrument file, Stats JSON, or --fixture {plate,dose,demo}.")
+        elif not path.is_file():
+            raise ValueError(f"Input not found: {path}")
         else:
-            print("[figure-error] provide an INPUT Stats JSON or --fixture {plate,dose,demo}",
-                  file=sys.stderr)
-            return 2
-    except (IngestError, UnsupportedContainer, ValueError) as exc:
+            data = None
+            if path.suffix.lower() == ".json":
+                try:
+                    data = json.loads(path.read_bytes())
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    # Let the canonical ingester detect the encoding and report invalid
+                    # JSON. Only a recognized statistics envelope bypasses ingestion.
+                    pass
+            if not isinstance(data, dict) or {"design", "stats"}.isdisjoint(data):
+                if data is None:
+                    # A plain instrument file: guard with the canonical ingest and
+                    # signal check (same wording as pipeline.figure) before the
+                    # full runner publishes the bundle receipt.
+                    from ingest import ingest_file
+
+                    ing = ingest_file(path)
+                    if not any(c.role == "signal" for c in ing.columns):
+                        raise ValueError(f"{path.name}: ingest yielded no signal column")
+                return _print_figure_summary(_figure_from_input(path, args.template, output), theme)
+            if not all(isinstance(data.get(key), dict) for key in ("design", "stats")):
+                raise ValueError(f"{path}: Stats JSON must contain design and stats objects.")
+            try:
+                sources = [(from_dict(Design, data["design"]), from_dict(Stats, data["stats"]))]
+            except TypeError as error:
+                raise ValueError(f"{path}: invalid design or stats object: {error}") from error
+            inputs = [path]
+    except (IngestError, UnsupportedContainer, ValidationError, ValueError) as exc:
         print(f"[figure-error] {exc}", file=sys.stderr)
         return 2
 
-    summary = run_figure(sources, theme, args.out, hashes_for(inputs), repo_root)
-    print(f"template : {theme.name}  ({theme.single_mm:g}mm single / {theme.double_mm:g}mm double)")
-    print(f"figures  : {', '.join(summary['figures'])}")
-    for fid, files in summary["figure_files"].items():
-        print(f"  {fid}: {', '.join(sorted(files))}")
-    print(f"compliance: {'PASS' if summary['compliance_pass'] else 'FAIL'}")
-    print(f"bundle   : {summary['bundle_dir']}")
-    print(f"reproduce: python {summary['reproduce_py']}")
-    print(f"methods  : {summary['out_dir']}/methods.txt")
-    print("\n" + summary["methods"])
-    return 0 if summary["compliance_pass"] else 1
+    from pipeline.figure import hashes_for, run_figure
+
+    repo_root = Path(__file__).resolve().parents[1]
+    return _print_figure_summary(run_figure(sources, theme, output, hashes_for(inputs), repo_root), theme)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="pipeline.cli", description="Bench2Paper ingest CLI")
+    p = argparse.ArgumentParser(prog="pipeline.cli", description="Bench2Paper analysis CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pi = sub.add_parser("ingest", help="sniff + schema + typed ingest -> JSON")
@@ -156,7 +216,7 @@ def build_parser() -> argparse.ArgumentParser:
     pi.add_argument("--preview", type=int, default=20)
     pi.set_defaults(fn=cmd_ingest)
 
-    ps = sub.add_parser("stats", help="ingest handoff to the stats engine (P2)")
+    ps = sub.add_parser("stats", help="run canonical ingest, design, and statistics -> JSON")
     ps.add_argument("file")
     ps.add_argument("--preview", type=int, default=20)
     ps.set_defaults(fn=cmd_stats)
@@ -184,12 +244,15 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)
-    except (UnsupportedContainer, IngestError) as exc:
-        print(f"[ingest-error] {exc}", file=sys.stderr)
-        return 2
     except (SynthesisError, ValidationError) as exc:
         print(f"[synthesis-error] {exc}", file=sys.stderr)
         return 3
+    except IngestError as exc:
+        print(f"[ingest-error] {exc}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as exc:
+        print(f"[{args.cmd}-error] {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

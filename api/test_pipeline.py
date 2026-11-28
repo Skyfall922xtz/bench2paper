@@ -11,13 +11,14 @@ from contracts import (
 )
 from demo.fixtures import DATA_DIR, DEMO_NAMES, ensure_fixtures
 from pipeline import run
+from pipeline.adapter_inputs import ARCHIVED_RECIPE, COMPANION, EXAMPLE, HOLDOUT
 from pipeline.p2_boundary import P2Stages, P2Unavailable
 from pipeline.publication import Publication
 
 from .main import Settings, create_app
 
 
-def test_canonical_demo_fixtures_and_tier_three_adapter(tmp_path):
+def test_canonical_demo_fixtures_and_tier_three_adapter(tmp_path, monkeypatch):
     generated = ensure_fixtures(tmp_path)
     assert [path.name for path in generated] == list(DEMO_NAMES)
     assert all(path.read_bytes() == (DATA_DIR / path.name).read_bytes() for path in generated)
@@ -33,6 +34,25 @@ def test_canonical_demo_fixtures_and_tier_three_adapter(tmp_path):
     assert unknown.adapter_validation.checks and all(check.passed for check in unknown.adapter_validation.checks)
     assert any("validated" in entry.why for entry in unknown.decisions)
     assert all(Path(dataset.path).name == dataset.path for dataset in (plate, ct, unknown))
+
+    root = tmp_path / "archive"
+    source = root / "input" / EXAMPLE
+    source.parent.mkdir(parents=True)
+    source.write_bytes((DATA_DIR / EXAMPLE).read_bytes())
+    (root / COMPANION).parent.mkdir()
+    for relative in (COMPANION, HOLDOUT):
+        (root / relative).write_bytes((DATA_DIR / relative.name).read_bytes())
+    (root / ARCHIVED_RECIPE).write_text(unknown.adapter_validation.yaml, encoding="utf-8")
+    monkeypatch.setattr(run, "_ROOT", root)
+    archived = run._read_source(source)
+    assert archived.adapter_validation is not None
+    assert archived.adapter_validation.proposal_source == "archive"
+    assert archived.adapter_validation.checks == unknown.adapter_validation.checks
+    assert archived.records == unknown.records
+
+    (root / HOLDOUT).write_bytes(b"unrecognizable holdout\n")
+    with pytest.raises(ValueError, match=r"archived adapter failed held-out validation.*row_count \[fail\].*holdout parse failed"):
+        run._read_source(source)
 
 
 def test_canonical_ct_targets_are_sent_to_p2_as_separate_paired_assays():

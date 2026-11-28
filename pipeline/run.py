@@ -12,7 +12,7 @@ from time import perf_counter
 from zipfile import BadZipFile, ZipFile
 
 from contracts import (
-    AdapterValidation, ComplianceCheck, DatasetResult, Decision, Emit, JobResult, Stage, TEMPLATES, from_dict,
+    AdapterValidation, ComplianceCheck, DatasetResult, Decision, Design, Emit, Ingest, JobResult, Stage, Stats, TEMPLATES, from_dict,
 )
 from ingest import file_sha256, ingest_file
 from ingest.errors import IngestError
@@ -20,13 +20,13 @@ from ingest.registry import default_registry
 from ingest.validator import validate_spec
 from ingest.yaml_adapter import YamlAdapter, dump_yaml, spec_from_yaml
 
+from .adapter_inputs import ARCHIVED_RECIPE, COMPANION, EXAMPLE, HOLDOUT
 from .bundle import write_bundle
 from .errors import SchemaClarificationRequired
 from .p2_boundary import P2Stages
 from .publication import P3Stages
 
 _ROOT = Path(__file__).resolve().parents[1]
-_SYNTH_EXAMPLES = ("unknown_a.txt", "unknown_b.txt")
 _STAGE_COPY = {
     "ingest": "Read instrument exports with P1",
     "schema": "Record column roles, units, and provenance",
@@ -54,25 +54,34 @@ def _bounded_workbook(source: Path) -> None:
         raise ValueError("The workbook archive could not be opened.") from error
 
 
+def _validate_recipe(spec: dict, training: list[Path], holdout: Path, source: str) -> dict:
+    report = validate_spec(spec, list(map(str, training)), str(holdout))
+    if not report.passed:
+        checks = "; ".join(
+            f"{rule} [{'pass' if passed else 'fail'}]: {detail}" for rule, passed, detail in report.checks
+        )
+        raise ValueError(f"The {source} adapter failed held-out validation (confidence {report.confidence:.2f}): {checks}")
+    return {"passed": report.passed, "confidence": report.confidence, "checks": report.checks}
+
+
 def _demo_adapter(training: list[Path], holdout: Path) -> dict:
-    archived = _ROOT / "validated-adapter.yaml"
+    archived = _ROOT / ARCHIVED_RECIPE
     if archived.is_file():
         spec = spec_from_yaml(archived.read_text(encoding="utf-8"))
-        report = validate_spec(spec, list(map(str, training)), str(holdout))
-        if not report.passed:
-            raise ValueError("The archived adapter failed held-out validation.")
+        validation = _validate_recipe(spec, training, holdout, "archived")
         return {
             "adapter_id": spec["adapter"],
             "spec": spec,
             "source": "archive",
-            "validation": {"passed": report.passed, "confidence": report.confidence, "checks": report.checks},
+            "validation": validation,
             "decisions": [{
                 "stage": "ingest", "what": "Restored archived ingestion adapter",
-                "why": "The archived recipe passed held-out validation again", "confidence": report.confidence,
+                "why": "The archived recipe passed held-out validation again", "confidence": validation["confidence"],
             }],
         }
     env = os.environ.copy()
     env["PYTHONPATH"] = str(_ROOT)
+    env["PYTHONIOENCODING"] = "utf-8"
     if env.get("BENCH2PAPER_ENABLE_SYNTH_LLM") != "1":
         env.pop("OPENAI_API_KEY", None)
         env.pop("B2P_LLM_API_KEY", None)
@@ -82,28 +91,31 @@ def _demo_adapter(training: list[Path], holdout: Path) -> dict:
         try:
             process = subprocess.run(
                 [sys.executable, "-m", "pipeline.cli", "synth", *map(str, training), "--holdout", str(holdout)],
-                cwd=work, env=env, capture_output=True, text=True, timeout=120,
+                cwd=work, env=env, capture_output=True, encoding="utf-8", timeout=120,
             )
         except subprocess.TimeoutExpired as error:
             raise ValueError("P1 timed out while validating the demo adapter.") from error
         if process.returncode != 0:
-            raise ValueError("P1 could not validate the synthesized demo adapter on the held-out file.")
+            detail = process.stderr.strip() or process.stdout.strip() or f"exit status {process.returncode}"
+            raise ValueError(f"P1 could not validate the synthesized demo adapter on the held-out file: {detail}")
         result = json.loads(process.stdout)
-        if not result["validation"]["passed"]:
-            raise ValueError("The synthesized demo adapter failed held-out validation.")
-        return result
+    # Revalidate the serialized recipe that the reproducibility archive will use.
+    result["spec"] = spec_from_yaml(dump_yaml(result["spec"]))
+    result["validation"] = _validate_recipe(result["spec"], training, holdout, "serialized")
+    return result
 
 
 def _read_source(path: Path):
-    data = _ROOT / "data"
-    training = [data / name for name in _SYNTH_EXAMPLES]
-    prototype = training[0]
+    archived = (_ROOT / ARCHIVED_RECIPE).is_file()
+    prototype = _ROOT / ("input" if archived else "data") / EXAMPLE
     registry = default_registry()
     synthesis = None
     try:
         _bounded_workbook(path)
-        if path.name == prototype.name and prototype.is_file() and file_sha256(path) == file_sha256(prototype):
-            synthesis = _demo_adapter(training, data / "unknown_holdout.txt")
+        if path.name == EXAMPLE and prototype.is_file() and file_sha256(path) == file_sha256(prototype):
+            # The archived training example is the same verified input being analyzed.
+            training = [path.resolve() if archived else prototype, _ROOT / COMPANION]
+            synthesis = _demo_adapter(training, _ROOT / HOLDOUT)
             registry.register(YamlAdapter(synthesis["spec"]))
         ingested = ingest_file(path, registry=registry)
         if synthesis is not None:
@@ -155,6 +167,34 @@ def _run_p2(stages, engine, ingested, config):
     })
 
 
+def _check_schema(data: Ingest) -> None:
+    if not data.columns or not data.records:
+        raise ValueError(f"{data.path}: P1 did not return a populated schema and data.")
+    if data.adapter_id == "generic_v1":
+        question = next((entry.what[5:] for entry in data.decisions if entry.what.startswith("ask: ")), None)
+        if question:
+            column = next((item.name for item in data.columns
+                           if question == f"confirm role/unit of column {item.name!r}"), None)
+            if column is not None:
+                raise SchemaClarificationRequired(data.path, column)
+            raise ValueError(f"{data.path}: {question}.")
+
+
+def analyze_source(path: Path, config: dict) -> tuple[Ingest, Design, Stats]:
+    """Analyze a single instrument export through the production ingest and P2 boundaries."""
+    data = _read_source(path)
+    _check_schema(data)
+    stages = P2Stages.from_env()
+    combined = stages.combined()
+    options = _analysis_config(data, config)
+    if combined is not None:
+        design, stats = _run_p2(stages, combined, data, options)
+    else:
+        design = stages.infer(data, config)
+        stats = stages.analyze(data, design, options)
+    return data, design, stats
+
+
 def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Path, emit: Emit | None = None) -> JobResult:
     if not inputs:
         raise ValueError("Provide at least one instrument export.")
@@ -201,16 +241,7 @@ def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Pa
                              item.detail, data.adapter_validation.confidence)
                     for item in data.adapter_validation.checks
                 ], "schema")
-            if not data.columns or not data.records:
-                raise ValueError(f"{data.path}: P1 did not return a populated schema and data.")
-            if data.adapter_id == "generic_v1":
-                question = next((entry.what[5:] for entry in data.decisions if entry.what.startswith("ask: ")), None)
-                if question:
-                    column = next((item.name for item in data.columns
-                                   if question == f"confirm role/unit of column {item.name!r}"), None)
-                    if column is not None:
-                        raise SchemaClarificationRequired(data.path, column)
-                    raise ValueError(f"{data.path}: {question}.")
+            _check_schema(data)
 
     with executing("design"):
         combined = design_engine.combined()
