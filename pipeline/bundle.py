@@ -89,6 +89,9 @@ def _archive_source(archive: ZipFile, synthesized: bool) -> None:
         for source in sorted((_ROOT / package).rglob("*.py")):
             if not source.name.startswith("test_"):
                 _archive_file(archive, source.relative_to(_ROOT).as_posix(), source)
+    selftest_goldens = _ROOT / "stats" / "selftest_goldens.json"
+    if selftest_goldens.is_file():
+        _archive_file(archive, selftest_goldens.relative_to(_ROOT).as_posix(), selftest_goldens)
     if synthesized:
         paths = (_ROOT / "data" / name for name in ("unknown_a.txt", "unknown_b.txt", "unknown_holdout.txt"))
         for source in sorted(paths):

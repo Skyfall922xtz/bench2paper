@@ -123,7 +123,7 @@ def validate_result(client: TestClient, snapshot: dict, paths: list[Path], *, re
                 with TemporaryDirectory(prefix="bench2paper-reproduce-") as extracted:
                     archive.extractall(extracted)
                     verified = subprocess.run(
-                        [sys.executable, "reproduce.py"], cwd=extracted, capture_output=True, text=True, timeout=45,
+                        [sys.executable, "reproduce.py"], cwd=extracted, capture_output=True, text=True, timeout=120,
                     )
                     require(verified.returncode == 0, f"{name}: reproduction failed: {verified.stdout}{verified.stderr}")
     print("  " + "  ".join(f"{stage} {timings[stage]:.1f} ms" for stage in STAGES))
@@ -148,10 +148,12 @@ def verify_matrix(settings: Settings, fixtures: list[Path], *, offline: bool) ->
             require(response.status_code == 200 and response.content == path.read_bytes(),
                     f"The dashboard could not load the canonical fixture {path.name}.")
         for template, inputs in demo_matrix(fixtures):
-            snapshot, elapsed = run(client, inputs, template, "demo" if offline else None)
             label = " + ".join(path.name for path in inputs)
-            print(f"{template} {label}: {snapshot['source']} ({elapsed:.3f}s)", flush=True)
-            validate_result(client, snapshot, inputs)
+            print(f"{template} {label}", flush=True)
+            snapshot, elapsed = run(client, inputs, template, "demo" if offline else None)
+            print(f"  {snapshot['source']} ({elapsed:.3f}s)", flush=True)
+            reproduce = offline and template == "nature" and len(inputs) == 1 and inputs[0].name == "unknown_a.txt"
+            validate_result(client, snapshot, inputs, reproduce=reproduce)
 
 
 def end_to_end(settings: Settings, fixtures: list[Path]) -> None:

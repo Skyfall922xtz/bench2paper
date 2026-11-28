@@ -39,7 +39,7 @@ RESERVED_STEMS = {
 class Settings:
     data_dir: Path
     runner: str = "pipeline.run:run_pipeline"
-    revision: str = "5"
+    revision: str = "6"
     demo_mode: bool = False
 
     @classmethod
@@ -47,7 +47,7 @@ class Settings:
         return cls(
             Path(os.environ.get("BENCH2PAPER_DATA_DIR", ".bench2paper")),
             os.environ.get("BENCH2PAPER_RUNNER") or "pipeline.run:run_pipeline",
-            os.environ.get("BENCH2PAPER_RUNNER_REVISION") or "5",
+            os.environ.get("BENCH2PAPER_RUNNER_REVISION") or "6",
             os.environ.get("DEMO_MODE") == "1",
         )
 
