@@ -158,10 +158,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/demo-files")
     async def demo_files(request: Request):
+        if any(not (settings.fixtures / name).is_file() for name in DEMO_NAMES):
+            raise HTTPException(503, "The example files are incomplete. Prepare the demo fixtures and try again.")
         return {
             "files": [
                 {"name": name, "url": request.url_for("demo_file", name=name).path}
-                for name in DEMO_NAMES if (settings.fixtures / name).is_file()
+                for name in DEMO_NAMES
             ]
         }
 

@@ -11,6 +11,8 @@ from contracts import (
     Design, Figure, JobResult, Replication, Report, STAGES, Stats,
 )
 
+from demo.fixtures import DEMO_NAMES, ensure_fixtures
+
 from .main import Settings, create_app
 
 
@@ -78,6 +80,20 @@ def test_live_replay_resume_and_artifact_policy(settings):
         assert submit(demo)[0]["source"] == "demo"
         missing, _ = submit(demo, b"not warmed")
         assert missing["status"] == "failed" and "prewarmed" in missing["error"]
+
+
+def test_demo_inventory_never_offers_a_partial_fixture_set(settings):
+    fixtures = ensure_fixtures(settings.fixtures)
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/demo-files")
+        assert response.status_code == 200
+        assert [entry["name"] for entry in response.json()["files"]] == list(DEMO_NAMES)
+        assert client.get(response.json()["files"][0]["url"]).content == fixtures[0].read_bytes()
+
+        fixtures[-1].unlink()
+        response = client.get("/demo-files")
+        assert response.status_code == 503
+        assert "incomplete" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(

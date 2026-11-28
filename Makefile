@@ -15,7 +15,7 @@ export BENCH2PAPER_P2_DESIGN BENCH2PAPER_P2_STATS BENCH2PAPER_ENABLE_SYNTH_LLM
 
 RUN = $(UV) run --locked --no-sync
 
-.PHONY: setup setup-offline fixtures dev demo1 prewarm test e2e
+.PHONY: setup setup-offline fixtures dev demo1 prewarm demo-verify test e2e
 
 setup:
 	$(UV) sync --locked --python $(PYTHON)
@@ -38,6 +38,10 @@ demo1:
 
 prewarm:
 	$(RUN) python -m demo.checks prewarm
+
+demo-verify:
+	$(RUN) python -m demo.checks verify-demo
+	cd web && BENCH2PAPER_BROWSER_DEMO_DATA_DIR="$(abspath $(BENCH2PAPER_DATA_DIR))" $(NPM) exec --offline -- playwright test
 
 test:
 	$(RUN) pytest -q

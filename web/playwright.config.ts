@@ -5,10 +5,13 @@ const webDir = fileURLToPath(new URL('.', import.meta.url));
 const projectDir = fileURLToPath(new URL('..', import.meta.url));
 const apiOrigin = 'http://127.0.0.1:18100';
 const webOrigin = 'http://127.0.0.1:15173';
-const dataDir = '.bench2paper/browser-e2e-' + process.pid;
+const demoDir = process.env.BENCH2PAPER_BROWSER_DEMO_DATA_DIR;
+const dataDir = demoDir || '.bench2paper/browser-e2e-' + process.pid;
 
 export default defineConfig({
   testDir: './e2e',
+  testMatch: demoDir ? '**/offline-demo.spec.ts' : undefined,
+  testIgnore: demoDir ? undefined : '**/offline-demo.spec.ts',
   timeout: 120_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
@@ -22,9 +25,10 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: '.venv/bin/python -m demo.fixtures "$BENCH2PAPER_DATA_DIR/fixtures" && .venv/bin/python -m uvicorn api.main:app --host 127.0.0.1 --port 18100',
+      command: (demoDir ? '' : '.venv/bin/python -m demo.fixtures "$BENCH2PAPER_DATA_DIR/fixtures" && ') +
+        '.venv/bin/python -m uvicorn api.main:app --host 127.0.0.1 --port 18100',
       cwd: projectDir,
-      env: { BENCH2PAPER_DATA_DIR: dataDir, DEMO_MODE: '0', MPLBACKEND: 'Agg' },
+      env: { BENCH2PAPER_DATA_DIR: dataDir, DEMO_MODE: demoDir ? '1' : '0', MPLBACKEND: 'Agg' },
       url: apiOrigin + '/health',
     },
     {
