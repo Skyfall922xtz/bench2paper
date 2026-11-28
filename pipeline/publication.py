@@ -102,9 +102,17 @@ class P3Stages:
                 if kind == "heatmap" and plot_stats.plate[0].plate:
                     figure.spec.setdefault("title", f"Plate {plot_stats.plate[0].plate}")
                 results = checks.check_figure(rendered, figure, theme)
-                if not all(isinstance(item, ComplianceCheck) for item in results):
-                    raise PublicationUnavailable("P3 must return canonical figure compliance checks.")
-                compliance.extend(replace(item, rule=f"{figure_id} · {item.rule}") for item in results)
+                if not isinstance(results, list) or not results:
+                    raise PublicationUnavailable("P3 must return figure compliance checks.")
+                for result in results:
+                    if (
+                        not isinstance(result, tuple) or len(result) != 3
+                        or not isinstance(result[0], str) or not result[0].strip()
+                        or not isinstance(result[1], bool) or not isinstance(result[2], str)
+                    ):
+                        raise PublicationUnavailable("P3 must return (rule, passed, detail) figure compliance checks.")
+                    rule, passed, detail = result
+                    compliance.append(ComplianceCheck(f"{figure_id} · {rule}", passed, detail))
                 figures.append(figure)
                 handles.append(rendered)
         return Publication(figures, compliance, handles)
@@ -141,9 +149,10 @@ class P3Stages:
         figures = [replace(figure, files={}, buffer_sha256="") for figure in publication.figures]
         with _PLOT_LOCK, rc_context():
             try:
+                checks = [(item.rule, item.passed, item.detail) for item in publication.compliance]
                 receipt = builder(
                     directory, list(zip(figures, publication.rendered, strict=True)),
-                    design, stats, report, publication.compliance, input_hashes, decisions, themes.get_theme(template), _ROOT,
+                    design, stats, report, checks, input_hashes, decisions, themes.get_theme(template), _ROOT,
                 )
             except (AttributeError, KeyError, TypeError) as error:
                 raise PublicationUnavailable(f"P3 could not build a bundle from the canonical contracts: {error}") from error

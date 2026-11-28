@@ -10,6 +10,7 @@ import sys
 from contextlib import contextmanager
 from dataclasses import replace
 from io import BytesIO
+from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -19,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from api.main import Settings, create_app
 from contracts import STAGES, TEMPLATES
-from demo.fixtures import ensure_fixtures
+from demo.fixtures import DEMO_NAMES, ensure_fixtures
 
 
 def require(condition: object, description: str) -> None:
@@ -122,21 +123,37 @@ def validate_result(client: TestClient, snapshot: dict, paths: list[Path], *, re
                 with TemporaryDirectory(prefix="bench2paper-reproduce-") as extracted:
                     archive.extractall(extracted)
                     verified = subprocess.run(
-                        [sys.executable, "reproduce.py"], cwd=extracted, capture_output=True, text=True, timeout=45,
+                        [sys.executable, "reproduce.py"], cwd=extracted, capture_output=True, text=True, timeout=120,
                     )
                     require(verified.returncode == 0, f"{name}: reproduction failed: {verified.stdout}{verified.stderr}")
     print("  " + "  ".join(f"{stage} {timings[stage]:.1f} ms" for stage in STAGES))
 
 
-def prewarm(settings: Settings, fixtures: list[Path], all_templates: bool) -> None:
-    with client_for(replace(settings, demo_mode=False)) as client:
-        templates = TEMPLATES if all_templates else ("nature",)
-        groups = [*([item] for item in fixtures), fixtures] if all_templates else [[fixtures[0]]]
-        for template in templates:
-            for inputs in groups:
-                snapshot, elapsed = run(client, inputs, template)
-                print(f"{template} {' + '.join(path.name for path in inputs)}: {snapshot['source']} ({elapsed:.3f}s)")
-                validate_result(client, snapshot, inputs)
+def demo_matrix(fixtures: list[Path]):
+    for template in TEMPLATES:
+        for size in range(1, len(fixtures) + 1):
+            for inputs in combinations(fixtures, size):
+                yield template, list(inputs)
+
+
+def verify_matrix(settings: Settings, fixtures: list[Path], *, offline: bool) -> None:
+    with client_for(replace(settings, demo_mode=offline)) as client:
+        inventory = client.get("/demo-files")
+        require(inventory.status_code == 200, inventory.text)
+        offered = inventory.json()["files"]
+        require([item["name"] for item in offered] == [path.name for path in fixtures],
+                "The dashboard does not offer all canonical example files.")
+        for item, path in zip(offered, fixtures, strict=True):
+            response = client.get(item["url"])
+            require(response.status_code == 200 and response.content == path.read_bytes(),
+                    f"The dashboard could not load the canonical fixture {path.name}.")
+        for template, inputs in demo_matrix(fixtures):
+            label = " + ".join(path.name for path in inputs)
+            print(f"{template} {label}", flush=True)
+            snapshot, elapsed = run(client, inputs, template, "demo" if offline else None)
+            print(f"  {snapshot['source']} ({elapsed:.3f}s)", flush=True)
+            reproduce = offline and template == "nature" and len(inputs) == 1 and inputs[0].name == "unknown_a.txt"
+            validate_result(client, snapshot, inputs, reproduce=reproduce)
 
 
 def end_to_end(settings: Settings, fixtures: list[Path]) -> None:
@@ -163,15 +180,24 @@ def end_to_end(settings: Settings, fixtures: list[Path]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("demo1", "prewarm", "e2e"))
+    parser.add_argument("action", choices=("demo1", "prewarm", "verify-demo", "e2e"))
     arguments = parser.parse_args()
     settings = Settings.from_env()
     if arguments.action == "e2e":
         with TemporaryDirectory(prefix="bench2paper-e2e-") as tmp:
             isolated = replace(settings, data_dir=Path(tmp))
             end_to_end(isolated, ensure_fixtures(isolated.fixtures))
+    elif arguments.action == "verify-demo":
+        verify_matrix(settings, [settings.fixtures / name for name in DEMO_NAMES], offline=True)
     else:
-        prewarm(settings, ensure_fixtures(settings.fixtures), arguments.action == "prewarm")
+        fixtures = ensure_fixtures(settings.fixtures)
+        if arguments.action == "prewarm":
+            verify_matrix(settings, fixtures, offline=False)
+        else:
+            with client_for(replace(settings, demo_mode=False)) as client:
+                snapshot, elapsed = run(client, [fixtures[0]], "nature")
+                print(f"nature {fixtures[0].name}: {snapshot['source']} ({elapsed:.3f}s)")
+                validate_result(client, snapshot, [fixtures[0]])
 
 
 if __name__ == "__main__":

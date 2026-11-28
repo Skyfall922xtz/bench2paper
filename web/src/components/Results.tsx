@@ -367,7 +367,7 @@ function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: 
       </div>
 
       {artifacts.length ? (
-        <div className="format-links" aria-label={t("Figure downloads")}>
+        <div className="format-links" role="group" aria-label={t("Figure downloads")}>
           {artifacts.map(([format, path]) => (
             <a className="button button-neutral" key={format} href={artifactUrl(jobId, path)} download>
               <ArrowDownToLine size={15} /> {format.toUpperCase()}

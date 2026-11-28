@@ -41,6 +41,12 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   await expect(page.getByRole('table', { name: '数据预览' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: '结果数据集' })).toHaveValue('plate_run_07.xlsx');
   await expect(page.getByText('实时分析', { exact: true })).toBeVisible();
+  const localizedSearch = page.getByRole('searchbox', { name: '搜索决策' });
+  await localizedSearch.fill('数据结构');
+  const decisions = page.getByRole('list', { name: '分析决策' });
+  await expect(decisions.getByRole('listitem').first()).toContainText('数据结构');
+  await expect(decisions.locator('[title="置信度"]').first()).toBeVisible();
+  await localizedSearch.clear();
   await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
   await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
 
@@ -142,6 +148,7 @@ test('switches the mobile workspace language, keeps files and remembers the pref
   await expect(page.getByRole('heading', { name: 'Analysis workspace' })).toBeVisible();
   await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page).toHaveTitle('Bench2Paper | 分析工作区');
   await expect(page.getByRole('heading', { name: '分析工作区' })).toBeVisible();
   await page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '源文件' }).click();
   await expect(page).toHaveURL(/#sources$/);
@@ -174,4 +181,58 @@ test('switches the mobile workspace language, keeps files and remembers the pref
   await expect(page.getByRole('combobox', { name: '界面语言' })).toHaveValue('zh-CN');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.getByRole('heading', { name: '分析工作区' })).toBeVisible();
+});
+
+test('recovers the completed result when the live event stream stalls', async ({ page }) => {
+  let releaseStream!: () => void;
+  const stalled = new Promise<void>(resolve => { releaseStream = resolve; });
+  await page.route('**/jobs/*/events', async route => {
+    await stalled;
+    await route.abort().catch(() => {});
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Load example files' }).click();
+  await page.getByRole('button', { name: 'Remove plate_run_07.xlsx' }).click();
+  await page.getByRole('button', { name: 'Remove unknown_a.txt' }).click();
+  try {
+    const connect = page.waitForRequest(/\/jobs\/[^/]+\/events$/);
+    const poll = page.waitForResponse(response => /\/jobs\/[^/]+$/.test(response.url()) && response.request().method() === 'GET');
+    await page.getByRole('button', { name: 'Run analysis' }).click();
+    await connect;
+    expect((await poll).ok()).toBe(true);
+    await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7');
+    await expect(page.getByRole('combobox', { name: 'Result dataset' })).toHaveValue('qpcr_ct.csv');
+    await expect(page.getByRole('button', { name: 'Run analysis' })).toBeEnabled();
+  } finally {
+    releaseStream();
+  }
+});
+
+test('localizes invalid inputs and generic server errors without losing the queue', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: '选择文件' }).click(),
+  ]);
+  await chooser.setFiles({
+    name: 'empty.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.alloc(0),
+  });
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('empty.csv：文件为空');
+  const run = page.getByRole('button', { name: '运行分析' });
+  await expect(run).toBeDisabled();
+  await page.getByRole('button', { name: '关闭错误提示' }).click();
+
+  await page.getByRole('button', { name: '加载示例文件' }).click();
+  await page.route('**/jobs', route => route.fulfill({ status: 503, json: { detail: [null, { msg: false }] } }));
+  await run.click();
+  await expect(alert).toContainText('服务器无法完成请求（HTTP 503）。');
+  await expect(run).toBeEnabled();
+  await expect(page.getByRole('list', { name: '已选文件' }).getByRole('listitem')).toHaveCount(3);
+  await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
+  await expect(alert).toContainText('The server could not complete the request (HTTP 503).');
 });

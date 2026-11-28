@@ -67,9 +67,12 @@ export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
   const search = query.trim().toLowerCase();
   const stageOptions = [...new Set(entries.map(entry => entry.stage))];
   const selectedStage = stageOptions.includes(stage) ? stage : "";
+  const stageLabel = (id: string) => stages.find(item => item.id === id)?.label ?? id;
   const visibleEntries = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => {
     const text = "what" in entry ? `${entry.what} ${entry.why} ${entry.alternatives.join(" ")}` : entry.msg;
-    return (!selectedStage || entry.stage === selectedStage) && (!search || text.toLowerCase().includes(search));
+    const label = stageLabel(entry.stage);
+    return (!selectedStage || entry.stage === selectedStage) &&
+      (!search || [text, label, t(label)].some(value => value.toLowerCase().includes(search)));
   });
   return (
     <section id="decisions" className="panel decision-panel" aria-labelledby="decision-heading">
@@ -86,7 +89,7 @@ export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
           <label className="log-search"><Search size={15} aria-hidden="true" /><input aria-label={t("Search decisions")} type="search" placeholder={t("Search decisions")} value={query} onChange={event => setQuery(event.target.value)} /></label>
           <select aria-label={t("Filter decisions by stage")} value={selectedStage} onChange={event => setStage(event.target.value)}>
             <option value="">{t("All stages")}</option>
-            {stageOptions.map(name => <option key={name} value={name}>{t(stages.find(item => item.id === name)?.label ?? name)}</option>)}
+            {stageOptions.map(name => <option key={name} value={name}>{t(stageLabel(name))}</option>)}
           </select>
         </div>
       ) : null}
@@ -94,7 +97,7 @@ export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
         <ol className="decisions" aria-label={t("Analysis decisions")}>
           {visibleEntries.map(({ entry, index }) => (
             <li key={index}>
-              <span className="decisions-stage">{t(stages.find(stage => stage.id === entry.stage)?.label ?? entry.stage)}</span>
+              <span className="decisions-stage">{t(stageLabel(entry.stage))}</span>
               <div className="decision-content">
                 {"what" in entry ? (
                   <>
@@ -106,7 +109,8 @@ export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
                   </>
                 ) : entry.msg}
               </div>
-              <span className="decision-confidence" title="Confidence">
+              <span className="decision-confidence" title={t("Confidence")}>
+                <span className="sr-only">{t("Confidence")} </span>
                 {entry.confidence === null ? "—" : formatConfidence(entry.confidence)}
               </span>
             </li>

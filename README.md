@@ -32,14 +32,15 @@ Install or merge the canonical P2 and P3 packages to run the complete pipeline. 
 - `make demo1` runs the canonical plate through the production pipeline.
 - `make e2e` requires P1, P2, and P3. It checks each fixture and the combined submission, the canonical plate significance flip, the dose model and EC50 interval, all figure exports, standalone reproduction, cache invalidation, and the Chromium upload flow.
 
-On the presentation machine, populate the lockfile caches with `make setup` and run `make prewarm` while all three engines are available. It runs each canonical fixture alone and all three together for Nature, ACS, and IEEE. Keep `.cache/` and `.bench2paper/` with the checkout.
+On the presentation machine, populate the lockfile caches with `make setup` and run `make prewarm` while all three engines are available. It caches all seven nonempty combinations of the three canonical examples for Nature, ACS, and IEEE. Keep `.cache/` and `.bench2paper/` with the checkout.
 
 ```sh
 make setup-offline
+make demo-verify
 DEMO_MODE=1 make dev
 ```
 
-Demo mode labels cached jobs and explains a cache miss. Prewarmed replays must complete within two seconds. Python wheels, browser binaries, and exact rendered pixels depend on the platform.
+Run `make demo-verify` on the presentation machine before opening the dashboard. It checks all 21 cached runs, the published artifacts, and the offline browser flow without rebuilding the cache. Open the local Vite URL and choose **Load example files**, then **Run analysis**. The plate data shows the change in statistical significance, and the unknown export shows the held-out adapter validation. Use the header selector to switch between English and 简体中文. Prewarmed replays must complete within two seconds. Use the Ubuntu environment covered by the contribution check for the presentation. Python wheels, browser binaries, and exact rendered pixels depend on the platform. On the macOS environment tested, the upstream statistics self-test gate rejects nine golden p-value comparisons and prevents fresh prewarming.
 
 ## API
 

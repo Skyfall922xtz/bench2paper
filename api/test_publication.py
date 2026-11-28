@@ -40,7 +40,7 @@ def seam(monkeypatch):
     def check(rendered, figure, theme):
         assert (rendered, theme) == (handle, "nature")
         calls.append("compliance")
-        return [ComplianceCheck("Check", True, "Actual figure checked")]
+        return [("Check", True, "Actual figure checked")]
 
     def report(*args):
         return Report("Methods", "Results", ["Caption"])
@@ -81,7 +81,7 @@ def test_p3_bundle_is_the_only_figure_export_and_publishes_relative_paths(seam, 
         assert out_dir == output / "p3"
         assert actual_design is design and actual_stats is stats
         assert report.captions == ["Caption"]
-        assert checks == [ComplianceCheck("dataset-01-figure-01 · Check", True, "Actual figure checked")]
+        assert checks == [("dataset-01-figure-01 · Check", True, "Actual figure checked")]
         assert inputs == _INPUTS and decisions == [decision]
         assert theme == "nature" and (repo_root / "contracts.py").is_file()
         return _receipt(out_dir, figures, inputs, decisions)
@@ -90,6 +90,7 @@ def test_p3_bundle_is_the_only_figure_export_and_publishes_relative_paths(seam, 
     stages = P3Stages()
     result = stages.render(stats, design, "nature", output, "dataset-01")
     assert calls == ["render", "compliance"]
+    assert result.compliance == [ComplianceCheck("dataset-01-figure-01 · Check", True, "Actual figure checked")]
     assert not list(output.iterdir())
     report = stages.write_report(design, stats, result)
     receipt = stages.build_bundle(design, stats, result, report, _INPUTS, [decision], "nature", output, "dataset-01")
@@ -152,4 +153,12 @@ def test_renderer_kind_must_match_the_render_spec(seam, tmp_path, figure_kind, s
 
     modules["viz.renderers"].RENDERERS["box"] = mismatched
     with pytest.raises(PublicationUnavailable, match="both the Figure and its render spec"):
+        P3Stages().render(stats, design, "nature", tmp_path, "dataset-01")
+
+
+@pytest.mark.parametrize("checks", [[], [("axis", "passed", "invalid flag")], [("axis", True)]])
+def test_p3_rejects_missing_or_invalid_compliance_rows(seam, tmp_path, checks):
+    design, stats, _, _, modules = seam
+    modules["qc.compliance"].check_figure = lambda *_: checks
+    with pytest.raises(PublicationUnavailable, match="figure compliance checks"):
         P3Stages().render(stats, design, "nature", tmp_path, "dataset-01")
