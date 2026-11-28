@@ -46,9 +46,17 @@ class SchemaResult:
 
 def _headers(row: list[Any]) -> list[str]:
     out = []
+    seen: dict[str, int] = {}
     for i, c in enumerate(row):
         s = "" if c is None else str(c).strip()
-        out.append(s or f"col{i}")
+        s = s or f"col{i}"
+        # Disambiguate duplicate headers so no column/record key collapses (issue #14).
+        if s in seen:
+            seen[s] += 1
+            s = f"{s}_{seen[s]}"
+        else:
+            seen[s] = 0
+        out.append(s)
     return out
 
 
@@ -82,6 +90,11 @@ def infer_schema(
             if iunit:
                 unit, unit_conf = iunit, iconf
                 role, role_conf = roles.infer_role(name, values, unit, dtype)
+                if iconf < QUESTION_THRESHOLD:
+                    decisions.append(Decision(
+                        "schema", f"ask: confirm unit of column {name!r}",
+                        f"unit {iunit!r} inferred from magnitude at confidence {iconf}, not explicit in header", iconf,
+                    ))
         if umeta:
             unit_meta[name] = umeta
 

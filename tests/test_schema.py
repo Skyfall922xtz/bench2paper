@@ -104,3 +104,13 @@ def test_sniffer_semicolon_beats_comma_decimals():
     lines = ["Sample;Ct;Condition", "S1;22,5;Before", "S2;23,1;After", "S3;21,8;Before"]
     delim, _ = sniff_delimiter(lines)
     assert delim == ";"
+
+
+def test_duplicate_headers_disambiguated_no_data_loss():
+    from schema.inference import infer_schema
+
+    rows = [["Sample", "Sample", "signal"], ["M1", "M2", 1.0], ["M3", "M4", 2.0]]
+    sr = infer_schema(rows, 0, None, {})
+    names = [c.name for c in sr.columns]
+    assert len(names) == len(set(names)) == 3
+    assert sr.table.shape == (2, 3)

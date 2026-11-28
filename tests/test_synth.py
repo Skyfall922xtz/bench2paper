@@ -63,3 +63,14 @@ def test_holdout_parses_with_synthesized_spec():
     adapter = YamlAdapter(res.spec)
     ing = adapter.parse(load_grid(HOLDOUT), HOLDOUT, "deadbeef")
     assert ing.row_count == 36
+
+
+def test_holdout_isolation_rejects_non_distinct_inputs():
+    from ingest.errors import SynthesisError
+
+    # fewer than two distinct examples
+    with pytest.raises(SynthesisError):
+        synthesize_adapter([str(DATA / "unknown_a.txt"), str(DATA / "unknown_a.txt")], HOLDOUT)
+    # holdout identical (by path/content) to an example
+    with pytest.raises(SynthesisError):
+        synthesize_adapter(EXAMPLES, str(DATA / "unknown_a.txt"))
