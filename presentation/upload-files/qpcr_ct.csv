@@ -1,0 +1,37 @@
+# QuantStudio 5 export v1.8
+# Operator: jchen
+# Protocol: relative_quantification
+# Decimal: comma
+Sample;Target;Ct;Condition
+S1;HPRT1;22,386;Before
+S1;GeneA;28,269;Before
+S1;HPRT1;22,377;After
+S1;GeneA;26,797;After
+S2;HPRT1;22,143;Before
+S2;GeneA;28,403;Before
+S2;HPRT1;21,881;After
+S2;GeneA;27,288;After
+S3;HPRT1;22,091;Before
+S3;GeneA;28,441;Before
+S3;HPRT1;22,161;After
+S3;GeneA;27,154;After
+S4;HPRT1;21,921;Before
+S4;GeneA;27,562;Before
+S4;HPRT1;22,029;After
+S4;GeneA;25,960;After
+S5;HPRT1;21,858;Before
+S5;GeneA;27,433;Before
+S5;HPRT1;21,996;After
+S5;GeneA;26,340;After
+S6;HPRT1;21,870;Before
+S6;GeneA;27,962;Before
+S6;HPRT1;21,997;After
+S6;GeneA;26,798;After
+S7;HPRT1;22,014;Before
+S7;GeneA;27,484;Before
+S7;HPRT1;21,804;After
+S7;GeneA;26,307;After
+S8;HPRT1;21,701;Before
+S8;GeneA;26,070;Before
+S8;HPRT1;21,595;After
+S8;GeneA;24,804;After

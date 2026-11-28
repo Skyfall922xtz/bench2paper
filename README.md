@@ -51,9 +51,36 @@ browser. The file contains the English and Simplified Chinese dashboard, all
 Select **Load example files**, choose a journal template, and run the analysis.
 The file replays its bundled examples. Use the running app to analyze new inputs.
 
+A prebuilt copy is committed at the repo root as `bench2paper-demo.html` and
+opens directly in any browser with no server and no cache preparation.
+
 Set `STANDALONE_HTML=/path/to/demo.html` to choose the destination.
 `make standalone-test` opens the result through `file://` and verifies replay
 and downloads with browser network access disabled.
+
+## Presentation package
+
+`presentation/` contains the presentation kit:
+
+- `Bench2Paper.pptx` — the 12-slide deck. Every statistic and figure on the
+  slides is computed from the production pipeline run on the canonical
+  fixtures: the plate pseudo-replication flip (naive p ≈ 0.0072 vs mixed-model
+  p ≈ 0.202, ICC ≈ 0.987), the qPCR paired result, the 4PL dose fit with the
+  EC50 interval, and the rendered journal figures. No number is hand-typed.
+- `speaker-script.md` — the merged speaker script: per-slide timing, talking
+  points, stage directions, and Q&A answers, ending with the live-demo runbook
+  and fallbacks.
+- `demo-video.mp4` — the recorded end-to-end demo, for playback when a live run
+  is not possible.
+- `upload-files/` — the six canonical demo inputs for live uploads
+  (`plate_run_07.xlsx`, `qpcr_ct.csv`, `scope_trace.csv`, `unknown_a.txt`,
+  `unknown_b.txt`, `unknown_holdout.txt`). `unknown_holdout.txt` is the
+  validator's held-out file and is never sent to the synthesizer LLM.
+
+The demo flow: open the workbench or the standalone HTML, choose
+**Load example files**, run the analysis, and walk the plate flip, the
+held-out adapter validation receipt, the journal preset switch, and the
+downloaded bundle.
 
 ## API
 
