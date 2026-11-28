@@ -113,6 +113,17 @@ def synthesize_adapter(
     """
     if not example_paths:
         raise SynthesisError("synthesize_adapter needs at least one example file")
+    # Holdout isolation (issue #14): require >=2 distinct examples and a holdout
+    # distinct by resolved path AND content hash, so holdout bytes can never leak
+    # into the LLM prompt or be accepted as a training example.
+    resolved = [Path(p).resolve() for p in example_paths]
+    holdout_resolved = Path(holdout_path).resolve()
+    if len(set(resolved)) < 2:
+        raise SynthesisError("synthesize_adapter needs at least two distinct example files")
+    if holdout_resolved in resolved:
+        raise SynthesisError("holdout must be distinct from the examples (identical path)")
+    if file_sha256(holdout_path) in {file_sha256(p) for p in example_paths}:
+        raise SynthesisError("holdout must be distinct from the examples (identical content)")
     decisions: list[Decision] = []
     key = _cache_key(example_paths)
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)

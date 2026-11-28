@@ -55,6 +55,13 @@ def validate_spec(spec: dict, example_paths: list[str], holdout_path: str) -> Va
     except Exception as exc:
         holdout_error = f"{type(exc).__name__}: {exc}"
 
+    # Every example must parse; a spec cannot pass on a subset (issue #14).
+    checks.append((
+        "examples_parse",
+        not example_errors,
+        "; ".join(example_errors) if example_errors else f"all {len(example_ings)} example(s) parsed",
+    ))
+
     # a. row_count: holdout within ±5% of the mean example row count.
     if holdout_ing is None:
         checks.append(("row_count", False, f"holdout parse failed: {holdout_error}"))

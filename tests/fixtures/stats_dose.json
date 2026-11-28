@@ -4,40 +4,60 @@
     "decisions": [
       {
         "alternatives": [],
-        "confidence": 0.96,
+        "confidence": 1.0,
         "stage": "design",
-        "what": "dose-response family",
-        "why": "monotone sigmoid across 12 log-spaced doses"
+        "what": "factors",
+        "why": "Observed levels: {}"
+      },
+      {
+        "alternatives": [],
+        "confidence": 0.905,
+        "stage": "design",
+        "what": "endpoint",
+        "why": "signal=signal_au; time=None; dose=conc_uM"
+      },
+      {
+        "alternatives": [],
+        "confidence": 0.5,
+        "stage": "design",
+        "what": "pairing",
+        "why": "Exact subject IDs repeated across no complete two-level factor: False"
+      },
+      {
+        "alternatives": [],
+        "confidence": 0.5,
+        "stage": "design",
+        "what": "blocking",
+        "why": "Block column: None"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "design",
+        "what": "replication",
+        "why": "biological: n_bio=36, n_tech=1"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "design",
+        "what": "test_family",
+        "why": "4pl"
       }
     ],
     "dose_col": "conc_uM",
-    "factors": {
-      "Dose": [
-        "0.001",
-        "0.0028",
-        "0.0081",
-        "0.0231",
-        "0.0658",
-        "0.1874",
-        "0.5337",
-        "1.5199",
-        "4.3288",
-        "12.3285",
-        "35.1119",
-        "100.0"
-      ]
-    },
+    "factors": {},
     "pairing": false,
     "replication": {
       "level": "biological",
-      "n_bio": 3,
+      "n_bio": 36,
       "n_tech": 1,
-      "nesting": "independent replicates",
+      "nesting": "observation",
       "subject_col": null,
       "technical_col": null
     },
     "response": "signal_au",
-    "response_unit": null,
+    "response_unit": "dimensionless",
     "subject_col": null,
     "test_family": "4pl",
     "time_col": null
@@ -45,60 +65,71 @@
   "stats": {
     "alt": null,
     "assumptions": {
-      "converged": true
+      "shapiro_p": 0.25315110310407246,
+      "shapiro_residuals": true
     },
     "ci": [
-      0.8900030289716042,
-      0.995034829973325
+      0.8616345684929256,
+      1.0277954217863225
     ],
     "comparisons": [],
     "correction": null,
     "decisions": [
       {
         "alternatives": [],
-        "confidence": 0.99,
+        "confidence": 1.0,
         "stage": "stats",
-        "what": "4PL via scipy.curve_fit",
-        "why": "bounded least squares; delta-method EC50 CI"
+        "what": "test",
+        "why": "four-parameter logistic regression"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "stats",
+        "what": "shapiro_residuals",
+        "why": "pass"
       }
     ],
-    "df": [],
+    "df": [
+      3.0,
+      32.0
+    ],
     "dose_fit": {
-      "bottom": 86.33026540199049,
+      "bottom": 1988.9166402514884,
       "cov": [
         [
-          77.14603306675069,
-          -20.05473242300807,
-          0.0737857881398026,
-          0.13516007587451942
+          358.6395882977283,
+          -46.39981546179945,
+          0.40093777102645345,
+          0.5516373055283407
         ],
         [
-          -20.054732423008065,
-          155.00965203119472,
-          0.17329159146676573,
-          -0.23842624504712068
+          -46.39981546179945,
+          178.48969485607088,
+          0.17071520440850008,
+          -0.3127144943361542
         ],
         [
-          0.0737857881398026,
-          0.17329159146676573,
-          0.0007171651424047661,
-          -0.00013194328315727997
+          0.40093777102645345,
+          0.17071520440850008,
+          0.0016592762476101979,
+          0.0003052719460843155
         ],
         [
-          0.13516007587451942,
-          -0.23842624504712068,
-          -0.00013194328315727994,
-          0.0011227431945414067
+          0.5516373055283408,
+          -0.3127144943361542,
+          0.0003052719460843156,
+          0.0025976473361310494
         ]
       ],
-      "ec50": 0.9410547341193839,
+      "ec50": 0.9410547618230634,
       "ec50_ci": [
-        0.8900030289716042,
-        0.995034829973325
+        0.8616345684929256,
+        1.0277954217863225
       ],
-      "hill": 1.1494493160075199,
-      "r2": 0.9996828479613451,
-      "top": 1988.9166724360255
+      "hill": -1.1494495172334553,
+      "r2": 0.9970725357419935,
+      "top": 86.33029681754296
     },
     "dose_points": [
       {
@@ -235,24 +266,28 @@
       }
     ],
     "dose_unit": "\u03bcM",
-    "effect_name": "R squared",
-    "effect_size": 0.9996828479613451,
+    "effect_name": "ec50",
+    "effect_size": 0.9410547618230634,
+    "effects": {},
     "groups": [],
-    "n_used": 3,
+    "n_used": 36,
     "notes": {
-      "ec50": "0.941",
-      "ec50_unit": "\u03bcM",
-      "error": "SEM",
-      "hill": "1.15",
-      "n": "3",
-      "r2": "0.9997",
-      "replicate_type": "biological"
+      "n": "36",
+      "n_bio": "36",
+      "n_tech": "1",
+      "replicate": "biological",
+      "shapiro_residuals": "pass"
     },
-    "p": 1.0,
-    "p_adj": null,
+    "p": 1.342001916290615e-40,
+    "p_adj": 1.342001916290615e-40,
     "plate": [],
-    "statistic": 0.9410547341193839,
-    "test": "four-parameter logistic fit",
+    "qc": {},
+    "self_tests": {
+      "passed": 60,
+      "total": 60
+    },
+    "statistic": 3632.987269497948,
+    "test": "four-parameter logistic regression",
     "timecourse": []
   }
 }

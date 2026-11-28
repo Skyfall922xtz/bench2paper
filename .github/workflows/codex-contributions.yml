@@ -42,6 +42,14 @@ jobs:
         run: make prewarm PYTHON=3.12
       - name: Verify offline replay and browser downloads
         run: make demo-verify PYTHON=3.12
+      - name: Build and test the standalone HTML
+        run: make standalone standalone-test PYTHON=3.12
+      - name: Upload the single-file demo
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench2paper-standalone-demo
+          path: .bench2paper/bench2paper-demo.html
+          include-hidden-files: true
       - name: Upload browser test artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v4

@@ -2,6 +2,7 @@ import { ArrowRight, ChevronDown, CircleAlert, FileSpreadsheet, LoaderCircle, Up
 import { useDropzone } from "react-dropzone";
 
 import { useLanguage } from "../language";
+import { isStandaloneDemo } from "../standalone";
 import { templates } from "../model";
 import type { SchemaClarification, Template } from "../model";
 
@@ -160,6 +161,7 @@ export function Upload({ files, template, pending, loadingDemo, clarification, o
         </button>
       </div>
 
+      {isStandaloneDemo ? <p className="standalone-note">{t("This HTML demo replays the bundled analyses offline.")}</p> : null}
       <button type="button" className="text-button demo-button" onClick={onLoadDemo} disabled={locked}>
         {loadingDemo ? <LoaderCircle size={16} className="spinner" aria-hidden="true" /> : null}
         {t(loadingDemo ? "Loading example files" : "Load example files")}

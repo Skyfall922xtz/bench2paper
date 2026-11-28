@@ -23,7 +23,7 @@ from zipfile import ZipFile
 
 from contracts import Ingest, to_dict, to_json
 from ingest import ingest_file
-from ingest.errors import IngestError, SynthesisError, ValidationError
+from ingest.errors import IngestError, SynthesisError, UnsupportedContainer, ValidationError
 
 
 def ingest_to_dict(ing: Ingest, preview: int = 20) -> dict:
@@ -154,39 +154,52 @@ def cmd_figure(args) -> int:
     output = Path(args.out)
     path = Path(args.input) if args.input else None
 
-    if args.fixture:
-        from tests.fixtures import stats_fixture as F
+    try:
+        if args.fixture:
+            from tests.fixtures import stats_fixture as F
 
-        plate_in = [F.HERE / "stats_plate.json", F.DATA / "plate_run_07.xlsx"]
-        dose_in = [F.HERE / "stats_dose.json", F.DATA / "unknown_a.txt"]
-        if args.fixture == "plate":
-            sources, inputs = [F.build_plate()], plate_in
-        elif args.fixture == "dose":
-            sources, inputs = [F.build_dose()], dose_in
+            plate_in = [F.HERE / "stats_plate.json", F.DATA / "plate_run_07.xlsx"]
+            dose_in = [F.HERE / "stats_dose.json", F.DATA / "unknown_a.txt"]
+            if args.fixture == "plate":
+                sources, inputs = [F.build_plate()], plate_in
+            elif args.fixture == "dose":
+                sources, inputs = [F.build_dose()], dose_in
+            else:
+                sources, inputs = [F.build_plate(), F.build_dose()], plate_in + dose_in
+        elif path is None:
+            raise ValueError("Provide an instrument file, Stats JSON, or --fixture {plate,dose,demo}.")
+        elif not path.is_file():
+            raise ValueError(f"Input not found: {path}")
         else:
-            sources, inputs = [F.build_plate(), F.build_dose()], plate_in + dose_in
-    elif path is None:
-        raise ValueError("Provide an instrument file, Stats JSON, or --fixture {plate,dose,demo}.")
-    elif not path.is_file():
-        raise ValueError(f"Input not found: {path}")
-    else:
-        data = None
-        if path.suffix.lower() == ".json":
+            data = None
+            if path.suffix.lower() == ".json":
+                try:
+                    data = json.loads(path.read_bytes())
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    # Let the canonical ingester detect the encoding and report invalid
+                    # JSON. Only a recognized statistics envelope bypasses ingestion.
+                    pass
+            if not isinstance(data, dict) or {"design", "stats"}.isdisjoint(data):
+                if data is None:
+                    # A plain instrument file: guard with the canonical ingest and
+                    # signal check (same wording as pipeline.figure) before the
+                    # full runner publishes the bundle receipt.
+                    from ingest import ingest_file
+
+                    ing = ingest_file(path)
+                    if not any(c.role == "signal" for c in ing.columns):
+                        raise ValueError(f"{path.name}: ingest yielded no signal column")
+                return _print_figure_summary(_figure_from_input(path, args.template, output), theme)
+            if not all(isinstance(data.get(key), dict) for key in ("design", "stats")):
+                raise ValueError(f"{path}: Stats JSON must contain design and stats objects.")
             try:
-                data = json.loads(path.read_bytes())
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                # Let the canonical ingester detect the encoding and report invalid
-                # JSON. Only a recognized statistics envelope bypasses ingestion.
-                pass
-        if not isinstance(data, dict) or {"design", "stats"}.isdisjoint(data):
-            return _print_figure_summary(_figure_from_input(path, args.template, output), theme)
-        if not all(isinstance(data.get(key), dict) for key in ("design", "stats")):
-            raise ValueError(f"{path}: Stats JSON must contain design and stats objects.")
-        try:
-            sources = [(from_dict(Design, data["design"]), from_dict(Stats, data["stats"]))]
-        except TypeError as error:
-            raise ValueError(f"{path}: invalid design or stats object: {error}") from error
-        inputs = [path]
+                sources = [(from_dict(Design, data["design"]), from_dict(Stats, data["stats"]))]
+            except TypeError as error:
+                raise ValueError(f"{path}: invalid design or stats object: {error}") from error
+            inputs = [path]
+    except (IngestError, UnsupportedContainer, ValidationError, ValueError) as exc:
+        print(f"[figure-error] {exc}", file=sys.stderr)
+        return 2
 
     from pipeline.figure import hashes_for, run_figure
 

@@ -97,6 +97,21 @@ class PlateSoftmaxAdapter(Adapter):
             meta = md.harvest_metadata(sheet.rows, header_idx)
             sr = infer_schema(sheet.rows, header_idx, None, meta)
             names = [c.name for c in sr.columns]
+            # Validate raw signal cells are numeric (issue #14): coercion to None
+            # must not silently hide non-numeric measurements.
+            if "Abs 450" in names:
+                sidx = names.index("Abs 450")
+                bad = 0
+                for r in sheet.rows[header_idx + 1:]:
+                    v = r[sidx] if sidx < len(r) else None
+                    if v is None or str(v).strip() == "":
+                        continue
+                    try:
+                        float(str(v).strip().replace(",", "."))
+                    except ValueError:
+                        bad += 1
+                if bad:
+                    raise AdapterError(f"sheet {sheet.name!r}: signal column 'Abs 450' has {bad} non-numeric cell(s)")
             if base_columns is None:
                 base_columns, base_names, first_sr = sr.columns, names, sr
             elif names != base_names:
