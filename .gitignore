@@ -59,3 +59,9 @@ target/
 bin/
 obj/
 tmp/
+
+# Local bench2paper dependencies, runs, and acceptance output
+.cache/
+.bench2paper/
+web/test-results/
+web/playwright-report/
