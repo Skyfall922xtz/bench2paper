@@ -511,9 +511,30 @@ def test_cli_instrument_honest_error(tmp_path):
     assert proc.returncode == 2  # ingest fails loudly, no guessing
 
 
-def test_cli_canonical_plate_vertical_slice(tmp_path):
-    # instrument -> P1 ingest -> P2 mixed model -> P3 figure, via P4 orchestration
+@pytest.mark.parametrize("filename", ["plate_run_07.xlsx", "qpcr_ct.csv", "unknown_a.txt"])
+def test_cli_instrument_vertical_slice(tmp_path, filename):
+    # instrument -> P1 ingest_file -> P2 analyze_ingest -> P3 figure/paper/bundle
+    out = tmp_path / "out"
+    proc = _run_cli(["figure", str(REPO / "data" / filename),
+                     "--template", "nature", "--out", str(out)], REPO)
+    assert proc.returncode == 0, proc.stderr
+    assert "compliance: PASS" in proc.stdout
+    assert (out / "methods.txt").exists()
+    repro = subprocess.run([sys.executable, str(out / "bundle" / "reproduce.py")],
+                           capture_output=True, text=True)
+    assert repro.returncode == 0 and "REPRODUCED" in repro.stdout
+
+
+def test_cli_plate_pseudoreplication_flip(tmp_path):
     proc = _run_cli(["figure", str(REPO / "data" / "plate_run_07.xlsx"),
                      "--template", "nature", "--out", str(tmp_path / "out")], REPO)
     assert proc.returncode == 0, proc.stderr
-    assert "honest p=" in proc.stdout and "naive p=" in proc.stdout
+    # honest mixed-model p~0.202 (ns) vs naive well-level p~0.0072 (sig)
+    assert "p=0.202" in proc.stdout and "p=0.00725" in proc.stdout
+
+
+def test_cli_no_signal_honest_error(tmp_path):
+    f = tmp_path / "nosignal.csv"
+    f.write_text("label\nalpha\nbeta\ngamma\n", encoding="utf-8")
+    proc = _run_cli(["figure", str(f)], REPO)
+    assert proc.returncode == 2

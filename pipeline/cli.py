@@ -131,22 +131,26 @@ def cmd_figure(args) -> int:
             sources, inputs = [(from_dict(Design, data["design"]),
                                 from_dict(Stats, data["stats"]))], [path]
         else:
-            # Raw instrument file: delegate to P4's production orchestration
-            # (ingest P1 -> design/stats P2 -> figure/paper/bundle P3). P3 renders
-            # via viz/narrative/prov inside pipeline.run; we do not re-derive it.
-            from pipeline.run import run_pipeline
+            # Raw instrument file: P1 ingest_file -> P2 stats.engine.analyze_ingest
+            # -> P3 figure/paper/bundle (run_figure). Statistics come from P2; P3
+            # only renders the canonical Stats payloads.
+            from dataclasses import replace as _replace
+            from ingest import ingest_file
+            from pipeline.run import _analysis_config
+            from stats.engine import analyze_ingest
 
             try:
-                jr = run_pipeline([path], {}, args.template, Path(args.out))
+                ing = ingest_file(path)
+                if not any(c.role == "signal" for c in ing.columns):
+                    print(f"[figure-error] {path.name}: ingest yielded no signal column",
+                          file=sys.stderr)
+                    return 2
+                opts = _analysis_config(_replace(ing, path=path.name), {})
+                design, stats = analyze_ingest(ing, endpoint=opts.get("endpoint"))
             except (IngestError, UnsupportedContainer, ValueError) as exc:
                 print(f"[figure-error] {exc}", file=sys.stderr)
                 return 2
-            for ds in jr.datasets:
-                naive = ds.stats.alt.p if ds.stats.alt is not None else None
-                print(f"{ds.filename}: rows={ds.row_count} figure={ds.figure.kind} "
-                      f"honest p={ds.stats.p:.4g}" + (f" naive p={naive:.4g}" if naive is not None else ""))
-                print(f"  bundle: {ds.bundle.archive}")
-            return 0
+            sources, inputs = [(design, stats)], [path]
     else:
         print("[figure-error] provide an INPUT Stats JSON or --fixture {plate,dose,demo}",
               file=sys.stderr)
@@ -189,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr.set_defaults(fn=cmd_registry)
 
     pf = sub.add_parser("figure", help="P3: journal figures + compliance + paper + bundle")
-    pf.add_argument("input", nargs="?", help="Stats JSON (or instrument file once P2 lands)")
+    pf.add_argument("input", nargs="?", help="Stats JSON or instrument file (P1 ingest -> P2 stats -> P3 figure)")
     pf.add_argument("--template", default="nature", choices=["nature", "acs", "ieee"])
     pf.add_argument("--out", default="out", help="output directory")
     pf.add_argument("--fixture", choices=["plate", "dose", "demo"],
