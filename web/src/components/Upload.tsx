@@ -67,7 +67,7 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
   });
 
   return (
-    <section className="panel upload-panel" aria-labelledby="upload-heading">
+    <section id="sources" className="panel upload-panel" aria-labelledby="upload-heading">
       <div className="panel-heading">
         <span className="panel-icon"><UploadCloud size={19} /></span>
         <div>

@@ -22,6 +22,29 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   const dataset = page.getByLabel('Result dataset');
   await expect(dataset.locator('option')).toHaveCount(3);
 
+  const overview = page.getByRole('region', { name: 'Run overview' });
+  await expect(overview.getByRole('link', { name: /pipeline progress/i })).toContainText('7 / 7');
+  await expect(overview.getByRole('link', { name: /observations/i })).toContainText('Across 3 datasets');
+  await overview.getByRole('link', { name: /figure checks/i }).click();
+  await expect(page.getByRole('tab', { name: 'Compliance' })).toHaveAttribute('aria-selected', 'true');
+  const shortcuts = page.getByRole('region', { name: 'Datasets in this run' });
+  await shortcuts.getByRole('link', { name: /qpcr_ct\.csv/i }).click();
+  await expect(dataset).toHaveValue('qpcr_ct.csv');
+  await shortcuts.getByRole('link', { name: /plate_run_07\.xlsx/i }).click();
+  await expect(dataset).toHaveValue('plate_run_07.xlsx');
+
+  const search = page.getByRole('searchbox', { name: 'Search decisions' });
+  await search.fill('held-out');
+  const log = page.getByRole('list', { name: 'Analysis decisions' });
+  await expect(log.getByRole('listitem').first()).toContainText(/held-out/i);
+  await search.fill('no-matching-decision-test');
+  await expect(page.getByText('No decisions match these filters.')).toBeVisible();
+  await search.clear();
+  const stage = page.getByLabel('Filter decisions by stage');
+  await stage.selectOption('schema');
+  await expect(log.getByRole('listitem').first()).toContainText('Schema');
+  await stage.selectOption('');
+
   await page.getByRole('tab', { name: 'Data' }).click();
   const preview = page.getByRole('table', { name: 'Data preview' });
   await expect(preview.getByRole('row')).toHaveCount(21);

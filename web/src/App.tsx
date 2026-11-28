@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, FlaskConical, X } from "lucide-react";
+import { Activity, CircleAlert, FileChartColumn, FlaskConical, Layers3, UploadCloud, X } from "lucide-react";
 
 import { getDemoFiles } from "./api";
+import { DatasetShortcuts, Overview } from "./components/Overview";
 import { DecisionLog, Pipeline } from "./components/Pipeline";
 import { Results } from "./components/Results";
 import { Upload } from "./components/Upload";
-import type { Template } from "./model";
+import type { Tab, Template } from "./model";
 import { useJob } from "./useJob";
 
 type ApiState = "checking" | "connected" | "demo" | "offline";
@@ -50,6 +51,8 @@ function useHealth() {
 }
 
 export function App() {
+  const [activeTab, setActiveTab] = useState<Tab>("Data");
+  const [selectedFilename, setSelectedFilename] = useState<string>();
   const [files, setFiles] = useState<File[]>([]);
   const [template, setTemplate] = useState<Template>("nature");
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -106,6 +109,11 @@ export function App() {
             <span className="brand-mark"><FlaskConical size={23} strokeWidth={1.9} /></span>
             <span>bench<span className="wordmark-digit">2</span>paper</span>
           </div>
+          <nav className="workspace-nav" aria-label="Workspace sections">
+            <a href="#sources"><UploadCloud size={15} aria-hidden="true" /> Sources</a>
+            <a href="#pipeline"><Activity size={15} aria-hidden="true" /> Pipeline</a>
+            <a href="#results"><FileChartColumn size={15} aria-hidden="true" /> Results</a>
+          </nav>
           <div className={`pill api-chip api-${apiState}`} role="status">
             <span className="pill-dot" /> {apiLabels[apiState]}
           </div>
@@ -113,10 +121,17 @@ export function App() {
       </header>
 
       <main id="workspace" className="workspace">
-        <div className="workspace-intro">
-          <h1>Analysis workspace</h1>
-          <p>Turn instrument files into traceable statistics, publication figures, and reproducible outputs.</p>
-        </div>
+        <section className="workspace-intro" aria-labelledby="workspace-title">
+          <div>
+            <h1 id="workspace-title">Analysis workspace</h1>
+            <p>From instrument exports to statistics, publication figures, and a reproducible record of every decision.</p>
+          </div>
+          <a className="button overview-action" href={datasets.length ? "#results" : "#sources"}>
+            <Layers3 size={17} aria-hidden="true" /> {datasets.length ? "Explore results" : "Add source files"}
+          </a>
+        </section>
+
+        <Overview files={files.length} job={job} datasets={datasets} onTabChange={setActiveTab} />
 
         <div className="top-grid">
           <Upload
@@ -133,8 +148,19 @@ export function App() {
           <Pipeline job={job} pending={pending} reconnecting={reconnecting} />
         </div>
 
+        <DatasetShortcuts datasets={datasets} onSelect={setSelectedFilename} />
+
         <div className="bottom-grid">
-          <Results datasets={datasets} job={job} pending={pending} onTemplate={renderTemplate} />
+          <Results
+            datasets={datasets}
+            job={job}
+            pending={pending}
+            onTemplate={renderTemplate}
+            selectedFilename={selectedFilename}
+            onDatasetChange={setSelectedFilename}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+          />
           <DecisionLog job={job} />
         </div>
       </main>

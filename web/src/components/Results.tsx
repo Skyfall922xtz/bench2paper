@@ -29,11 +29,13 @@ interface ResultProps {
   job: JobSnapshot | null;
   pending: boolean;
   onTemplate: (template: Template) => void;
+  selectedFilename: string | undefined;
+  onDatasetChange: (filename: string) => void;
+  activeTab: Tab;
+  onTabChange: (tab: Tab) => void;
 }
 
-export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
-  const [activeTab, setActiveTab] = useState<Tab>("Data");
-  const [selectedFilename, setSelectedFilename] = useState<string>();
+export function Results({ datasets, job, pending, onTemplate, selectedFilename, onDatasetChange, activeTab, onTabChange }: ResultProps) {
   const [figureSelection, setFigureSelection] = useState<Record<string, string>>({});
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const dataset = datasets.find(entry => entry.filename === selectedFilename) ?? datasets[0];
@@ -51,12 +53,12 @@ export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
     const next = tabs[index];
     if (!next) return;
     event.preventDefault();
-    setActiveTab(next);
+    onTabChange(next);
     tabRefs.current[next]?.focus();
   }
 
   return (
-    <section className="panel results-panel" aria-labelledby="results-heading" aria-busy={pending}>
+    <section id="results" className="panel results-panel" aria-labelledby="results-heading" aria-busy={pending}>
       <div className="panel-heading">
         <span className="panel-icon"><FileChartColumn size={19} /></span>
         <div>
@@ -71,7 +73,7 @@ export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
           <div className="result-file-bar">
             <label htmlFor="result-dataset"><FileSpreadsheet size={16} /> Result dataset</label>
             <div className="select-wrap result-select">
-              <select id="result-dataset" value={dataset.filename} onChange={event => setSelectedFilename(event.target.value)}>
+              <select id="result-dataset" value={dataset.filename} onChange={event => onDatasetChange(event.target.value)}>
                 {datasets.map(entry => <option key={entry.filename} value={entry.filename}>{entry.filename}</option>)}
               </select>
               <ChevronDown size={15} aria-hidden="true" />
@@ -92,7 +94,7 @@ export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
                   tabIndex={tab === activeTab ? 0 : -1}
                   ref={element => { tabRefs.current[tab] = element; }}
                   onKeyDown={event => switchTab(event, tab)}
-                  onClick={() => setActiveTab(tab)}
+                  onClick={() => onTabChange(tab)}
                 >
                   <Icon size={16} />
                   {tab}
