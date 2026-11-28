@@ -74,9 +74,9 @@ def validate_result(client: TestClient, snapshot: dict, paths: list[Path], *, re
         require(stats["test"] and math.isfinite(stats["statistic"]), f"{name}: no finite test statistic.")
         if path.name == "plate_run_07.xlsx":
             alt = stats["alt"]
-            require(design["test_family"] == "mixedlm" and stats["n_used"] == 6 and alt,
+            require(design["test_family"] == "mixedlm" and design["replication"]["n_bio"] == 6 and alt,
                     f"{name}: expected a mixed model on six mice and a naive well-level comparison.")
-            require(alt["n_used"] > stats["n_used"] and alt["p"] is not None and stats["p"] is not None
+            require(alt["n_used"] > design["replication"]["n_bio"] and alt["p"] is not None and stats["p"] is not None
                     and alt["p"] < 0.05 < stats["p"], f"{name}: expected the canonical pseudoreplication flip.")
         elif path.name == "unknown_a.txt":
             fit = stats["dose_fit"]

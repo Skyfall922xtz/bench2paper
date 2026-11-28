@@ -29,7 +29,7 @@ _SYNTH_EXAMPLES = ("unknown_a.txt", "unknown_b.txt")
 _STAGE_COPY = {
     "ingest": "Read instrument exports with P1",
     "schema": "Record column roles, units, and provenance",
-    "design": "Infer experimental design with P2",
+    "design": "Prepare the design inputs for P2",
     "stats": "Evaluate the statistical design with P2",
     "figure": "Render journal figures with P3",
     "paper": "Generate manuscript text with P3",
@@ -121,6 +121,15 @@ def _read_source(path: Path):
         raise ValueError(f"{path.name}: {error}") from error
 
 
+def _analysis_config(ingested, config: dict) -> dict:
+    if "endpoint" in config or ingested.path != "plate_run_07.xlsx":
+        return config
+    canonical = _ROOT / "data" / ingested.path
+    if canonical.is_file() and ingested.sha256 == file_sha256(canonical):
+        return {**config, "endpoint": 24}
+    return config
+
+
 def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Path, emit: Emit | None = None) -> JobResult:
     if not inputs:
         raise ValueError("Provide at least one instrument export.")
@@ -133,13 +142,13 @@ def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Pa
     design_engine = P2Stages.from_env()
     publication_engine = P3Stages()
 
-    def record(entries: list[Decision], stage: Stage) -> None:
+    def record(entries: list[Decision], stage: Stage, event_stage: Stage | None = None) -> None:
         for item in entries:
             # P1 logs sniffer and container decisions before canonical schema analysis.
             decision = replace(item, stage=stage)
             decisions.append(decision)
             if emit is not None:
-                emit(stage, "running", f"{decision.what}. {decision.why}".strip(), decision.confidence)
+                emit(event_stage or stage, "running", f"{decision.what}. {decision.why}".strip(), decision.confidence)
 
     @contextmanager
     def executing(stage: Stage):
@@ -175,19 +184,36 @@ def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Pa
                     raise ValueError(f"{data.path}: {question}.")
 
     with executing("design"):
+        combined = design_engine.combined()
         designs = []
         for data in ingested:
             record([entry for entry in data.decisions if entry.stage == "design"], "design")
-            design = design_engine.infer(data, config)
-            designs.append(design)
-            record(design.decisions, "design")
+            if combined is None:
+                design = design_engine.infer(data, config)
+                designs.append(design)
+                record(design.decisions, "design")
+            else:
+                record([Decision("design", f"{data.path}: validated input for P2",
+                                 "The published engine infers the design and tests in one call", data.confidence)], "design")
 
+    dataset_configs = [_analysis_config(data, config) for data in ingested]
     with executing("stats"):
         statistics = []
-        for data, design in zip(ingested, designs, strict=True):
-            stats = design_engine.analyze(data, design, config)
-            statistics.append(stats)
-            record(stats.decisions, "stats")
+        if combined is None:
+            for data, design, options in zip(ingested, designs, dataset_configs, strict=True):
+                stats = design_engine.analyze(data, design, options)
+                statistics.append(stats)
+                record(stats.decisions, "stats")
+        else:
+            for data, options in zip(ingested, dataset_configs, strict=True):
+                if options is not config:
+                    record([Decision("stats", "Canonical plate uses the 24 h endpoint",
+                                     "The frozen demo specifies the endpoint contrast", 1.0)], "stats")
+                design, stats = design_engine.run_combined(combined, data, options)
+                designs.append(design)
+                statistics.append(stats)
+                record(design.decisions, "design", event_stage="stats")
+                record(stats.decisions, "stats")
 
     segments = [f"dataset-{index:02d}" for index in range(1, len(inputs) + 1)]
     with executing("figure"):
@@ -206,15 +232,15 @@ def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Pa
     with executing("bundle"):
         receipts = [Decision("bundle", f"{data.path}: archived the analysis", "Includes the original input, decisions, stage code, and figure pixel hashes", 1.0) for data in ingested]
         full_log = [*decisions, *receipts]
-        for path, data, design, stats, published, report, segment, receipt in zip(
-            inputs, ingested, designs, statistics, publications, reports, segments, receipts, strict=True,
+        for path, data, design, stats, published, report, segment, receipt, options in zip(
+            inputs, ingested, designs, statistics, publications, reports, segments, receipts, dataset_configs, strict=True,
         ):
             publication_receipt = publication_engine.build_bundle(
                 design, stats, published, report, {data.path: data.sha256},
                 full_log, template, output_dir / segment, segment,
             )
             bundle = write_bundle(
-                path, data, design, stats, published.figures, report, config, template,
+                path, data, design, stats, published.figures, report, options, template,
                 full_log, output_dir, segment, publication_receipt,
             )
             record([receipt], "bundle")

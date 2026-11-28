@@ -18,7 +18,7 @@ The workbench uses the canonical engines:
 | Stage | Entry point |
 | --- | --- |
 | P1 ingest and schema | `ingest.ingest_file` using the typed and generic registry. The canonical unknown demo also invokes `ingest.synthesizer` and revalidates the registered YAML recipe against P1's held-out file. |
-| P2 design and statistics | `design.infer:infer_design(frame, columns, signal)` and `stats.selector:select_test(frame, design, signal)`. The server can select alternate canonical entry points with `BENCH2PAPER_P2_DESIGN` and `BENCH2PAPER_P2_STATS`. Overrides receive canonical inputs. |
+| P2 design and statistics | `stats.engine:analyze_ingest` when installed, with `design.infer:infer_design` and `stats.selector:select_test` as separate stage entry points. The server can select alternate canonical entry points with `BENCH2PAPER_P2_DESIGN` and `BENCH2PAPER_P2_STATS`. Overrides receive canonical inputs. |
 | P3 figures and paper | Public renderers in `viz`, figure checks in `qc.compliance`, manuscript text in `narrative.templates`, and figure exports plus pixel hashes in `prov.bundle`. |
 | P4 orchestration | `pipeline.run:run_pipeline` composes the layers and packages their output through `contracts.Runner`. |
 

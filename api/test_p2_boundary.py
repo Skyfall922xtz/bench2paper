@@ -160,3 +160,20 @@ def test_native_p2_receives_records_as_its_declared_dataframe_interface(monkeypa
     stages = P2Stages()
     assert stages.infer(ingested, {}) is design
     assert stages.analyze(ingested, design, {}) is stats
+
+
+def test_published_combined_engine_receives_endpoint_and_returns_both_canonical_results(monkeypatch):
+    module = ModuleType("stats.engine")
+    source, expected_design, expected_stats = _ingest(), _design(), _stats()
+
+    def analyze_ingest(ingested, endpoint=None):
+        assert ingested is source and endpoint == 24
+        return expected_design, expected_stats
+
+    module.analyze_ingest = analyze_ingest
+    monkeypatch.setattr(p2_boundary, "import_module", lambda name: module)
+    stages = P2Stages()
+    engine = stages.combined()
+    assert engine is analyze_ingest
+    assert stages.run_combined(engine, source, {"endpoint": 24}) == (expected_design, expected_stats)
+    assert P2Stages(design_reference="external:design").combined() is None

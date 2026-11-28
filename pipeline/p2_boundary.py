@@ -53,6 +53,33 @@ class P2Stages:
             os.environ.get("BENCH2PAPER_P2_STATS") or _DEFAULT_STATS,
         )
 
+    def combined(self) -> Callable | None:
+        """Discover the canonical ingest-level engine on the published P2 branch."""
+        if (self.design_reference, self.stats_reference) != (_DEFAULT_DESIGN, _DEFAULT_STATS):
+            return None
+        try:
+            return _load("stats", "stats.engine:analyze_ingest")
+        except P2Unavailable:
+            return None
+
+    def run_combined(self, engine: Callable, ingest: Ingest, config: dict[str, Any]) -> tuple[Design, Stats]:
+        reference = "stats.engine:analyze_ingest"
+        try:
+            result = engine(ingest, endpoint=config.get("endpoint"))
+        except TypeError as error:
+            raise P2Error("stats", reference, f"the implementation failed the canonical handoff: {error}") from error
+        if not isinstance(result, tuple) or len(result) != 2 or not isinstance(result[0], Design) or not isinstance(result[1], Stats):
+            raise P2Error("stats", reference, "the callable must return (Design, Stats).")
+        design, stats = result
+        problem = _design_problem(design) or _stats_problem(stats)
+        if problem:
+            raise P2Error("stats", reference, problem)
+        try:
+            to_json(result, indent=None)
+        except (TypeError, ValueError, RecursionError) as error:
+            raise P2Error("stats", reference, "result contains non-serializable data or non-finite numbers.") from error
+        return design, stats
+
     def infer(self, ingest: Ingest, config: dict[str, Any]) -> Design:
         if not isinstance(ingest, Ingest):
             raise P2Error("design", self.design_reference, "expected canonical Ingest input.")
