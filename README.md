@@ -51,6 +51,8 @@ The API listens on `127.0.0.1:8000`. Vite proxies requests from the local workbe
 | GET | `/artifacts/{id}/{path}` | Downloads artifacts declared by the completed job. |
 | GET | `/health`, `/demo-files` | Reports transport status and lists the local canonical examples. |
 
+Use `config.signal` to select the analysis column when the input has multiple signal columns.
+
 Copy `.env.example` to `.env` to choose a data directory or set a server-side runner. Results and artifacts are published atomically and cached by the input names and SHA-256 hashes, configuration, journal preset, runner revision, and P2 entry points. Increment the runner revision when the installed stage code changes. Job progress remains in memory, and completed artifacts persist in the cache.
 
 Reproducibility bundles include the original input, contract, available project stage code, pinned dependencies, and the analysis and figure receipts. Run `python reproduce.py` in the extracted bundle to check the input hash, core statistics, and every rendered-pixel hash.

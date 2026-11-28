@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from contracts import Bundle, Decision, Design, Figure, GroupSummary, Replication, Report, Stats
+from contracts import Bundle, ComplianceCheck, Decision, Design, Figure, GroupSummary, Replication, Report, Stats
 from pipeline import publication
 from pipeline.publication import P3Stages, PublicationUnavailable
 
@@ -35,19 +35,19 @@ def seam(monkeypatch):
     def render(actual_stats, actual_design, theme, *, figure_id, caption):
         assert (actual_stats, actual_design, theme) == (stats, design, "nature")
         calls.append("render")
-        return Figure(figure_id, "box", "nature", 89, 64, 600, caption, {"kind": "groups"}), handle
+        return Figure(figure_id, "box", "nature", 89, 64, 600, caption, {"kind": "box"}), handle
 
     def check(rendered, figure, theme):
         assert (rendered, theme) == (handle, "nature")
         calls.append("compliance")
-        return [("Check", True, "Actual figure checked")]
+        return [ComplianceCheck("Check", True, "Actual figure checked")]
 
     def report(*args):
         return Report("Methods", "Results", ["Caption"])
 
     modules = {
         "viz.themes": SimpleNamespace(get_theme=lambda template: template),
-        "viz.renderers": SimpleNamespace(RENDERERS={"groups": render}),
+        "viz.renderers": SimpleNamespace(RENDERERS={"box": render}),
         "qc.compliance": SimpleNamespace(check_figure=check),
         "narrative.templates": SimpleNamespace(figure_caption=lambda *args: "Caption", build_report=report),
         "prov.bundle": SimpleNamespace(),
@@ -81,7 +81,7 @@ def test_p3_bundle_is_the_only_figure_export_and_publishes_relative_paths(seam, 
         assert out_dir == output / "p3"
         assert actual_design is design and actual_stats is stats
         assert report.captions == ["Caption"]
-        assert checks == [("dataset-01-figure-01 · Check", True, "Actual figure checked")]
+        assert checks == [ComplianceCheck("dataset-01-figure-01 · Check", True, "Actual figure checked")]
         assert inputs == _INPUTS and decisions == [decision]
         assert theme == "nature" and (repo_root / "contracts.py").is_file()
         return _receipt(out_dir, figures, inputs, decisions)
@@ -96,6 +96,7 @@ def test_p3_bundle_is_the_only_figure_export_and_publishes_relative_paths(seam, 
     assert calls == ["render", "compliance", "bundle", "clear"]
     assert result.rendered == []
     figure = result.figures[0]
+    assert figure.kind == figure.spec["kind"] == "box"
     assert figure.buffer_sha256 == receipt.figure_hashes[figure.id] == _DIGEST
     assert set(figure.files) == {"png", "svg", "pdf", "tiff"}
     assert all(path.startswith("dataset-01/p3/figures/") and (tmp_path / path).is_file() for path in figure.files.values())
@@ -136,3 +137,19 @@ def test_missing_provenance_package_has_actionable_error(monkeypatch):
     monkeypatch.setattr(publication, "import_module", import_missing)
     with pytest.raises(PublicationUnavailable, match=r"canonical P3 package \(prov\.bundle\)"):
         publication._module("prov.bundle")
+
+
+@pytest.mark.parametrize(("figure_kind", "spec_kind"), [("line", "box"), ("box", "groups")])
+def test_renderer_kind_must_match_the_render_spec(seam, tmp_path, figure_kind, spec_kind):
+    design, stats, _, _, modules = seam
+    render = modules["viz.renderers"].RENDERERS["box"]
+
+    def mismatched(*args, **kwargs):
+        figure, rendered = render(*args, **kwargs)
+        figure.kind = figure_kind
+        figure.spec["kind"] = spec_kind
+        return figure, rendered
+
+    modules["viz.renderers"].RENDERERS["box"] = mismatched
+    with pytest.raises(PublicationUnavailable, match="both the Figure and its render spec"):
+        P3Stages().render(stats, design, "nature", tmp_path, "dataset-01")

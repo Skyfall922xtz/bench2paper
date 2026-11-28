@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import import_module
 from inspect import signature
 from typing import Any, Literal, TypeVar, get_args
@@ -64,8 +64,23 @@ class P2Stages:
 
     def run_combined(self, engine: Callable, ingest: Ingest, config: dict[str, Any]) -> tuple[Design, Stats]:
         reference = "stats.engine:analyze_ingest"
+        options: dict[str, Any] = {"endpoint": config.get("endpoint")}
+        if config.get("signal") is not None:
+            signal = _select_signal(ingest, config)
+            try:
+                signature(engine).bind(ingest, **options, signal=signal)
+            except TypeError:
+                # Older P2 engines pick the sole signal from the schema. Keep
+                # the records and original ingest unchanged for the other stages.
+                ingest = replace(ingest, columns=[
+                    replace(column, role="other")
+                    if column.role == "signal" and column.name != signal else column
+                    for column in ingest.columns
+                ])
+            else:
+                options["signal"] = signal
         try:
-            result = engine(ingest, endpoint=config.get("endpoint"))
+            result = engine(ingest, **options)
         except TypeError as error:
             raise P2Error("stats", reference, f"the implementation failed the canonical handoff: {error}") from error
         if not isinstance(result, tuple) or len(result) != 2 or not isinstance(result[0], Design) or not isinstance(result[1], Stats):
@@ -103,6 +118,11 @@ class P2Stages:
 def _frame(ingest: Ingest, config: dict[str, Any]):
     from pandas import DataFrame
 
+    signal = _select_signal(ingest, config)
+    return DataFrame.from_records(ingest.records), signal
+
+
+def _select_signal(ingest: Ingest, config: dict[str, Any]) -> str:
     signals = [column.name for column in ingest.columns if column.role == "signal"]
     signal = config.get("signal")
     if signal is None:
@@ -111,7 +131,7 @@ def _frame(ingest: Ingest, config: dict[str, Any]):
         signal = signals[0]
     if not isinstance(signal, str) or signal not in signals:
         raise ValueError(f"{ingest.path}: the configured signal must be one of {signals}.")
-    return DataFrame.from_records(ingest.records), signal
+    return signal
 
 
 def _load(stage: _P2Stage, reference: str) -> Callable[..., object]:
