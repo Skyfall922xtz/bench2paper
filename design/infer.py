@@ -48,6 +48,30 @@ def _technical_replication(
     return None, subject_col
 
 
+def paired_factor(frame: pd.DataFrame, factors: dict[str, list[str]], subject_col: str | None) -> str | None:
+    if subject_col is None or subject_col not in frame:
+        return None
+    candidates = []
+    for name, levels in factors.items():
+        if len(levels) != 2:
+            continue
+        counts = frame.groupby(subject_col, dropna=False)[name].nunique()
+        if not counts.eq(2).all():
+            continue
+        normalized = name.casefold()
+        score = 0
+        if normalized in {"condition", "timepoint", "time", "treatment", "arm"}:
+            score += 4
+        elif normalized in {"group", "phase"}:
+            score += 2
+        elif normalized == "target":
+            score -= 4
+        if {level.casefold() for level in levels} == {"before", "after"}:
+            score += 5
+        candidates.append((score, name))
+    return max(candidates)[1] if candidates else None
+
+
 def infer_design(
     frame: pd.DataFrame, columns: list[Column], signal: str
 ) -> Design:
@@ -68,12 +92,12 @@ def infer_design(
         if item.role == "factor" and item.name in usable
     }
 
-    pairing = False
-    if subject_col and time_col:
+    condition_factor = paired_factor(usable, factors, subject_col)
+    pairing = condition_factor is not None
+    if condition_factor:
+        factors = {condition_factor: factors[condition_factor], **{name: levels for name, levels in factors.items() if name != condition_factor}}
+    if subject_col and time_col and not pairing:
         counts = usable.groupby(subject_col, dropna=False)[time_col].nunique()
-        pairing = bool((counts > 1).any())
-    elif subject_col and sum(map(len, factors.values())) == 2:
-        counts = usable.groupby(subject_col, dropna=False).size()
         pairing = bool((counts > 1).any())
 
     technical_col, replication_subject = _technical_replication(
@@ -114,10 +138,12 @@ def infer_design(
         family = "mixedlm"
     elif pairing and time_col:
         family = "rm_anova"
-    elif len(factors) >= 2 or (time_col and factors):
-        family = "anova2"
+    elif pairing and len(factors) > 1:
+        family = "mixedlm"
     elif pairing:
         family = "paired_t"
+    elif len(factors) >= 2 or (time_col and factors):
+        family = "anova2"
     elif sum(map(len, factors.values())) == 2:
         family = "t2"
     else:
@@ -126,7 +152,7 @@ def infer_design(
     decisions = [
         Decision("design", "factors", f"Observed levels: {factors}", min(by_name[name].confidence for name in factors) if factors else 1.0),
         Decision("design", "endpoint", f"signal={signal}; time={time_col}; dose={dose_col}", by_name[signal].confidence),
-        Decision("design", "pairing", f"Exact subject IDs repeated: {pairing}", 1.0 if subject_col else 0.5),
+        Decision("design", "pairing", f"Exact subject IDs repeated across {condition_factor or 'no complete two-level factor'}: {pairing}", 1.0 if subject_col else 0.5),
         Decision("design", "blocking", f"Block column: {blocking}", 1.0 if blocking else 0.5),
         Decision("design", "replication", f"{replication.level}: n_bio={replication.n_bio}, n_tech={replication.n_tech}", 1.0),
         Decision("design", "test_family", family, 1.0),
