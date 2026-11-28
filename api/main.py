@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from contracts import TEMPLATES
 from demo.fixtures import DEMO_NAMES
+from pipeline.bundle import ARCHIVE_SCHEMA_VERSION
 from pipeline.p2_boundary import P2Stages
 
 from .cache import Cache, Input, artifact_file, artifact_names
@@ -137,7 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.runner == "pipeline.run:run_pipeline":
             p2 = P2Stages.from_env()
             synthesis = "llm" if os.environ.get("BENCH2PAPER_ENABLE_SYNTH_LLM") == "1" else "structural"
-            revision = f"{revision}:{p2.design_reference}:{p2.stats_reference}:{synthesis}"
+            revision = f"{revision}:archive-{ARCHIVE_SCHEMA_VERSION}:{p2.design_reference}:{p2.stats_reference}:{synthesis}"
         application.state.jobs = JobQueue(Cache(cache_dir), settings.runner, revision, settings.demo_mode)
         try:
             yield

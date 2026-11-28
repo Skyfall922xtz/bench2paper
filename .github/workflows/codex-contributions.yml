@@ -1,17 +1,23 @@
-name: Codex contribution checks
+name: Bench2Paper validation
 
 on:
+  pull_request:
   push:
-    branches: [codex]
+    branches:
+      - main
+      - 'codex*'
+      - 'codex/**'
 
 permissions:
   contents: read
 
 jobs:
-  p4-contract-and-app:
-    name: Canonical ingest, API integration, and frontend build
+  ubuntu-production-e2e:
+    name: Ubuntu production and browser E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/playwright
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,20 +29,41 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: uv sync --locked --python 3.12
-      - run: npm --prefix web ci
-      - run: make test PYTHON=3.12
+      - name: Install locked dependencies
+        run: |
+          uv sync --locked --python 3.12
+          npm --prefix web ci
+      - name: Install Chromium and its system dependencies
+        working-directory: web
+        run: npm exec --offline -- playwright install --with-deps --no-shell chromium
+      - name: Test the production runner, reproduction, and live browser
+        run: make e2e PYTHON=3.12
       - name: Prewarm the offline demo
         run: make prewarm PYTHON=3.12
-      - name: Install Chromium for the presentation rehearsal
-        working-directory: web
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/playwright
-        run: npm exec --offline -- playwright install --with-deps --no-shell chromium
-      - name: Test the live browser and supported upload formats
-        working-directory: web
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/playwright
-        run: npm exec --offline -- playwright test workbench.spec.ts
-      - name: Verify the offline demo and downloads
+      - name: Verify offline replay and browser downloads
         run: make demo-verify PYTHON=3.12
+      - name: Upload browser test artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure
+          path: web/test-results/
+          if-no-files-found: ignore
+
+  windows-production-e2e:
+    name: Windows production Python E2E
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - name: Install locked Python dependencies
+        run: uv sync --locked --python 3.12
+      - name: Test production, synthesis, and reproduction with default encoding
+        shell: pwsh
+        run: |
+          Remove-Item Env:PYTHONIOENCODING -ErrorAction SilentlyContinue
+          uv run --locked --no-sync python -m demo.checks e2e
