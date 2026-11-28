@@ -1,0 +1,172 @@
+{
+  "design": {
+    "blocking": null,
+    "decisions": [
+      {
+        "alternatives": [],
+        "confidence": 0.97,
+        "stage": "design",
+        "what": "factors",
+        "why": "Observed levels: {'Condition': ['Before', 'After'], 'Target': ['HPRT1', 'GeneA']}"
+      },
+      {
+        "alternatives": [],
+        "confidence": 0.97,
+        "stage": "design",
+        "what": "endpoint",
+        "why": "signal=Ct; time=None; dose=None"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "design",
+        "what": "pairing",
+        "why": "Exact subject IDs repeated across Condition: True"
+      },
+      {
+        "alternatives": [],
+        "confidence": 0.5,
+        "stage": "design",
+        "what": "blocking",
+        "why": "Block column: None"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "design",
+        "what": "replication",
+        "why": "biological: n_bio=8, n_tech=1"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "design",
+        "what": "test_family",
+        "why": "mixedlm"
+      }
+    ],
+    "dose_col": null,
+    "factors": {
+      "Condition": [
+        "Before",
+        "After"
+      ],
+      "Target": [
+        "HPRT1",
+        "GeneA"
+      ]
+    },
+    "pairing": true,
+    "replication": {
+      "level": "biological",
+      "n_bio": 8,
+      "n_tech": 1,
+      "nesting": "Sample",
+      "subject_col": "Sample",
+      "technical_col": null
+    },
+    "response": "Ct",
+    "response_unit": "dimensionless",
+    "subject_col": "Sample",
+    "test_family": "mixedlm",
+    "time_col": null
+  },
+  "stats": {
+    "alt": null,
+    "assumptions": {
+      "icc": 0.355733411627499,
+      "shapiro_p": 0.4645027883108327,
+      "shapiro_residuals": true
+    },
+    "ci": [
+      -1.5331477960274724,
+      -0.4207351997346098
+    ],
+    "comparisons": [],
+    "correction": null,
+    "decisions": [
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "stats",
+        "what": "test",
+        "why": "mixed linear model"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "stats",
+        "what": "shapiro_residuals",
+        "why": "pass"
+      }
+    ],
+    "df": [],
+    "dose_fit": null,
+    "dose_points": [],
+    "dose_unit": null,
+    "effect_name": "cohens_d_total",
+    "effect_size": -0.9769414978810411,
+    "effects": {},
+    "groups": [
+      {
+        "label": "Before",
+        "mean": 24.8505,
+        "n": 8,
+        "sd": 0.4748532104014578,
+        "sem": 0.1678859625715366,
+        "values": [
+          25.3275,
+          25.273,
+          25.266,
+          24.741500000000002,
+          24.6455,
+          24.916,
+          24.749000000000002,
+          23.8855
+        ]
+      },
+      {
+        "label": "After",
+        "mean": 24.2055,
+        "n": 8,
+        "sd": 0.4797044476996817,
+        "sem": 0.16960113396689622,
+        "values": [
+          24.587,
+          24.5845,
+          24.6575,
+          23.994500000000002,
+          24.168,
+          24.3975,
+          24.0555,
+          23.1995
+        ]
+      }
+    ],
+    "n_used": 32,
+    "notes": {
+      "convergence": "pass",
+      "df": "normal; 8 subject clusters",
+      "icc": "0.355733",
+      "inference": "asymptotic",
+      "n": "32",
+      "n_bio": "8",
+      "n_tech": "1",
+      "replicate": "biological",
+      "shapiro_residuals": "pass",
+      "standardization": "total_sd",
+      "unit": "subject"
+    },
+    "p": 0.0005762490565443908,
+    "p_adj": 0.0005762490565443908,
+    "plate": [],
+    "qc": {},
+    "self_tests": {
+      "passed": 60,
+      "total": 60
+    },
+    "statistic": -3.4425538819507513,
+    "test": "mixed linear model",
+    "timecourse": []
+  }
+}

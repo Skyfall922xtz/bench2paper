@@ -1,20 +1,48 @@
 {
   "design": {
-    "blocking": "plate",
+    "blocking": null,
     "decisions": [
       {
         "alternatives": [],
-        "confidence": 0.98,
+        "confidence": 0.97,
         "stage": "design",
-        "what": "biological replicate = mouse",
-        "why": "Sample IDs M1-M6 nest 4 wells each; 3 mice per arm"
+        "what": "factors",
+        "why": "Observed levels: {'Arm': ['Vehicle', 'Drug']}"
       },
       {
         "alternatives": [],
-        "confidence": 0.95,
+        "confidence": 0.97,
         "stage": "design",
-        "what": "time course, not endpoint",
-        "why": "five timepoint sheets T0..T24 share subject IDs"
+        "what": "endpoint",
+        "why": "signal=Abs 450; time=Time [h]; dose=None"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "design",
+        "what": "pairing",
+        "why": "Exact subject IDs repeated across no complete two-level factor: False"
+      },
+      {
+        "alternatives": [],
+        "confidence": 0.5,
+        "stage": "design",
+        "what": "blocking",
+        "why": "Block column: None"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "design",
+        "what": "replication",
+        "why": "technical: n_bio=6, n_tech=4"
+      },
+      {
+        "alternatives": [],
+        "confidence": 1.0,
+        "stage": "design",
+        "what": "test_family",
+        "why": "mixedlm"
       }
     ],
     "dose_col": null,
@@ -22,144 +50,497 @@
       "Arm": [
         "Vehicle",
         "Drug"
-      ],
-      "Time [h]": [
-        "0.0",
-        "2.0",
-        "4.0",
-        "8.0",
-        "24.0"
       ]
     },
     "pairing": false,
     "replication": {
-      "level": "biological",
-      "n_bio": 3,
+      "level": "technical",
+      "n_bio": 6,
       "n_tech": 4,
-      "nesting": "wells nested in mice",
+      "nesting": "Sample > Well",
       "subject_col": "Sample",
       "technical_col": "Well"
     },
     "response": "Abs 450",
-    "response_unit": null,
+    "response_unit": "dimensionless",
     "subject_col": "Sample",
-    "test_family": "anova2",
+    "test_family": "mixedlm",
     "time_col": "Time [h]"
   },
   "stats": {
     "alt": {
       "alt": null,
-      "assumptions": {},
-      "ci": null,
+      "assumptions": {
+        "subject_clusters": false,
+        "well_level": true
+      },
+      "ci": [
+        0.09465732786756609,
+        0.5361593387991007
+      ],
       "comparisons": [],
       "correction": null,
-      "decisions": [],
+      "decisions": [
+        {
+          "alternatives": [],
+          "confidence": 1.0,
+          "stage": "stats",
+          "what": "test",
+          "why": "naive well-level Welch t-test"
+        },
+        {
+          "alternatives": [],
+          "confidence": 1.0,
+          "stage": "stats",
+          "what": "well_level",
+          "why": "pass"
+        },
+        {
+          "alternatives": [],
+          "confidence": 1.0,
+          "stage": "stats",
+          "what": "subject_clusters",
+          "why": "fail"
+        }
+      ],
       "df": [
-        22.0
+        21.3366
       ],
       "dose_fit": null,
       "dose_points": [],
       "dose_unit": null,
-      "effect_name": "Cohen's d",
+      "effect_name": "cohens_d",
       "effect_size": 1.2118827715316174,
-      "groups": [],
-      "n_used": 12,
+      "effects": {},
+      "groups": [
+        {
+          "label": "Vehicle",
+          "mean": 0.7951666666666667,
+          "n": 3,
+          "sd": 0.3286588717170637,
+          "sem": 0.18975128805740543,
+          "values": [
+            0.47409999999999997,
+            1.130925,
+            0.780475
+          ]
+        },
+        {
+          "label": "Drug",
+          "mean": 1.1105749999999999,
+          "n": 3,
+          "sd": 0.2749288555699456,
+          "sem": 0.15873024877130384,
+          "values": [
+            1.377575,
+            0.8283499999999999,
+            1.1258
+          ]
+        }
+      ],
+      "n_used": 24,
       "notes": {
-        "n": "12",
-        "replicate_type": "technical (pseudo-replicated)"
+        "n": "24",
+        "n_bio": "6",
+        "n_tech": "4",
+        "replicate": "technical",
+        "subject_clusters": "fail",
+        "unit": "well",
+        "well_level": "pass"
       },
-      "p": 0.0070933767629339645,
-      "p_adj": null,
-      "plate": [],
+      "p": 0.007247742446087973,
+      "p_adj": 0.007247742446087973,
+      "plate": [
+        {
+          "col": 1,
+          "plate": null,
+          "role": "sample",
+          "row": "A",
+          "value": 0.5578,
+          "well": "A1"
+        },
+        {
+          "col": 2,
+          "plate": null,
+          "role": "sample",
+          "row": "A",
+          "value": 0.4544,
+          "well": "A2"
+        },
+        {
+          "col": 3,
+          "plate": null,
+          "role": "sample",
+          "row": "A",
+          "value": 0.4672,
+          "well": "A3"
+        },
+        {
+          "col": 4,
+          "plate": null,
+          "role": "sample",
+          "row": "A",
+          "value": 0.417,
+          "well": "A4"
+        },
+        {
+          "col": 5,
+          "plate": null,
+          "role": "sample",
+          "row": "A",
+          "value": 1.1402,
+          "well": "A5"
+        },
+        {
+          "col": 6,
+          "plate": null,
+          "role": "sample",
+          "row": "A",
+          "value": 1.1403,
+          "well": "A6"
+        },
+        {
+          "col": 1,
+          "plate": null,
+          "role": "sample",
+          "row": "B",
+          "value": 1.1028,
+          "well": "B1"
+        },
+        {
+          "col": 2,
+          "plate": null,
+          "role": "sample",
+          "row": "B",
+          "value": 1.1404,
+          "well": "B2"
+        },
+        {
+          "col": 3,
+          "plate": null,
+          "role": "sample",
+          "row": "B",
+          "value": 0.7947,
+          "well": "B3"
+        },
+        {
+          "col": 4,
+          "plate": null,
+          "role": "sample",
+          "row": "B",
+          "value": 0.7709,
+          "well": "B4"
+        },
+        {
+          "col": 5,
+          "plate": null,
+          "role": "sample",
+          "row": "B",
+          "value": 0.7659,
+          "well": "B5"
+        },
+        {
+          "col": 6,
+          "plate": null,
+          "role": "sample",
+          "row": "B",
+          "value": 0.7904,
+          "well": "B6"
+        },
+        {
+          "col": 1,
+          "plate": null,
+          "role": "sample",
+          "row": "C",
+          "value": 1.3459,
+          "well": "C1"
+        },
+        {
+          "col": 2,
+          "plate": null,
+          "role": "sample",
+          "row": "C",
+          "value": 1.4055,
+          "well": "C2"
+        },
+        {
+          "col": 3,
+          "plate": null,
+          "role": "sample",
+          "row": "C",
+          "value": 1.3744,
+          "well": "C3"
+        },
+        {
+          "col": 4,
+          "plate": null,
+          "role": "sample",
+          "row": "C",
+          "value": 1.3845,
+          "well": "C4"
+        },
+        {
+          "col": 5,
+          "plate": null,
+          "role": "sample",
+          "row": "C",
+          "value": 0.855,
+          "well": "C5"
+        },
+        {
+          "col": 6,
+          "plate": null,
+          "role": "sample",
+          "row": "C",
+          "value": 0.7824,
+          "well": "C6"
+        },
+        {
+          "col": 1,
+          "plate": null,
+          "role": "sample",
+          "row": "D",
+          "value": 0.8755,
+          "well": "D1"
+        },
+        {
+          "col": 2,
+          "plate": null,
+          "role": "sample",
+          "row": "D",
+          "value": 0.8005,
+          "well": "D2"
+        },
+        {
+          "col": 3,
+          "plate": null,
+          "role": "sample",
+          "row": "D",
+          "value": 1.148,
+          "well": "D3"
+        },
+        {
+          "col": 4,
+          "plate": null,
+          "role": "sample",
+          "row": "D",
+          "value": 1.1364,
+          "well": "D4"
+        },
+        {
+          "col": 5,
+          "plate": null,
+          "role": "sample",
+          "row": "D",
+          "value": 1.12,
+          "well": "D5"
+        },
+        {
+          "col": 6,
+          "plate": null,
+          "role": "sample",
+          "row": "D",
+          "value": 1.0988,
+          "well": "D6"
+        },
+        {
+          "col": 1,
+          "plate": null,
+          "role": "standard",
+          "row": "E",
+          "value": 0.037,
+          "well": "E1"
+        },
+        {
+          "col": 2,
+          "plate": null,
+          "role": "standard",
+          "row": "E",
+          "value": 0.2455,
+          "well": "E2"
+        },
+        {
+          "col": 3,
+          "plate": null,
+          "role": "standard",
+          "row": "E",
+          "value": 0.4201,
+          "well": "E3"
+        },
+        {
+          "col": 4,
+          "plate": null,
+          "role": "standard",
+          "row": "E",
+          "value": 0.755,
+          "well": "E4"
+        },
+        {
+          "col": 5,
+          "plate": null,
+          "role": "standard",
+          "row": "E",
+          "value": 1.214,
+          "well": "E5"
+        },
+        {
+          "col": 6,
+          "plate": null,
+          "role": "standard",
+          "row": "E",
+          "value": 1.7981,
+          "well": "E6"
+        },
+        {
+          "col": 7,
+          "plate": null,
+          "role": "standard",
+          "row": "E",
+          "value": 2.3823,
+          "well": "E7"
+        },
+        {
+          "col": 8,
+          "plate": null,
+          "role": "standard",
+          "row": "E",
+          "value": 2.8322,
+          "well": "E8"
+        },
+        {
+          "col": 1,
+          "plate": null,
+          "role": "blank",
+          "row": "F",
+          "value": 0.0423,
+          "well": "F1"
+        },
+        {
+          "col": 2,
+          "plate": null,
+          "role": "blank",
+          "row": "F",
+          "value": 0.0341,
+          "well": "F2"
+        }
+      ],
+      "qc": {},
+      "self_tests": null,
       "statistic": 2.968494418322347,
-      "test": "unpaired t-test (well-level, naive)",
-      "timecourse": []
+      "test": "naive well-level Welch t-test",
+      "timecourse": [
+        {
+          "groups": [
+            {
+              "label": "Vehicle",
+              "mean": 0.7951666666666667,
+              "n": 3,
+              "sd": 0.3286588717170637,
+              "sem": 0.18975128805740543,
+              "values": [
+                0.47409999999999997,
+                1.130925,
+                0.780475
+              ]
+            },
+            {
+              "label": "Drug",
+              "mean": 1.1105749999999999,
+              "n": 3,
+              "sd": 0.2749288555699456,
+              "sem": 0.15873024877130384,
+              "values": [
+                1.377575,
+                0.8283499999999999,
+                1.1258
+              ]
+            }
+          ],
+          "t": 24.0
+        }
+      ]
     },
     "assumptions": {
-      "equal_variance": true,
-      "normality": true
+      "icc": 0.9871748883811582,
+      "shapiro_p": 0.5381935848461427,
+      "shapiro_residuals": true
     },
     "ci": [
-      -0.3714509842316973,
-      1.0022676508983641
+      -0.5564634020879897,
+      2.6287141302025216
     ],
-    "comparisons": [
-      {
-        "a": "Vehicle",
-        "b": "Drug",
-        "p": 0.2713471572201795,
-        "p_adj": 0.2713471572201795,
-        "significant": false,
-        "test": "unpaired t-test"
-      }
-    ],
-    "correction": "none (two arms)",
+    "comparisons": [],
+    "correction": null,
     "decisions": [
       {
         "alternatives": [],
-        "confidence": 0.97,
+        "confidence": 1.0,
         "stage": "stats",
-        "what": "honest test = mouse-level two-way ANOVA",
-        "why": "wells are technical replicates; mouse is the experimental unit"
+        "what": "test",
+        "why": "mixed linear model"
       },
       {
         "alternatives": [],
         "confidence": 1.0,
         "stage": "stats",
-        "what": "pseudo-replication flip from canonical data",
-        "why": "naive p=0.007093, honest p=0.2713"
+        "what": "shapiro_residuals",
+        "why": "pass"
       }
     ],
-    "df": [
-      1.0,
-      20.0
-    ],
+    "df": [],
     "dose_fit": null,
     "dose_points": [],
     "dose_unit": null,
-    "effect_name": "partial eta squared",
-    "effect_size": 0.011518452376970655,
+    "effect_name": "cohens_d_total",
+    "effect_size": 1.0361253640572659,
+    "effects": {},
     "groups": [
       {
         "label": "Vehicle",
         "mean": 0.7951666666666667,
         "n": 3,
-        "sd": 0.32865887171706365,
-        "sem": 0.1897512880574054,
+        "sd": 0.3286588717170637,
+        "sem": 0.18975128805740543,
         "values": [
-          0.4741,
+          0.47409999999999997,
           1.130925,
           0.780475
         ]
       },
       {
         "label": "Drug",
-        "mean": 1.110575,
+        "mean": 1.1105749999999999,
         "n": 3,
-        "sd": 0.27492885556994556,
-        "sem": 0.15873024877130382,
+        "sd": 0.2749288555699456,
+        "sem": 0.15873024877130384,
         "values": [
           1.377575,
-          0.82835,
+          0.8283499999999999,
           1.1258
         ]
       }
     ],
-    "n_used": 3,
+    "n_used": 24,
     "notes": {
-      "error": "SEM",
-      "honest_p": "0.2713",
-      "n": "3",
-      "naive_p": "0.007093",
-      "posthoc": "Tukey",
-      "replicate_type": "biological",
-      "time_unit": "h"
+      "convergence": "pass",
+      "df": "normal; 6 subject clusters",
+      "icc": "0.987175",
+      "inference": "asymptotic",
+      "n": "24",
+      "n_bio": "6",
+      "n_tech": "4",
+      "replicate": "technical",
+      "shapiro_residuals": "pass",
+      "standardization": "total_sd",
+      "subjects_per_arm": "Vehicle:3;Drug:3",
+      "unit": "subject"
     },
-    "p": 0.6345108875770759,
-    "p_adj": null,
+    "p": 0.2022608584918525,
+    "p_adj": 0.2022608584918525,
     "plate": [
       {
         "col": 1,
+        "plate": null,
         "role": "sample",
         "row": "A",
         "value": 0.5578,
@@ -167,6 +548,7 @@
       },
       {
         "col": 2,
+        "plate": null,
         "role": "sample",
         "row": "A",
         "value": 0.4544,
@@ -174,6 +556,7 @@
       },
       {
         "col": 3,
+        "plate": null,
         "role": "sample",
         "row": "A",
         "value": 0.4672,
@@ -181,6 +564,7 @@
       },
       {
         "col": 4,
+        "plate": null,
         "role": "sample",
         "row": "A",
         "value": 0.417,
@@ -188,6 +572,7 @@
       },
       {
         "col": 5,
+        "plate": null,
         "role": "sample",
         "row": "A",
         "value": 1.1402,
@@ -195,6 +580,7 @@
       },
       {
         "col": 6,
+        "plate": null,
         "role": "sample",
         "row": "A",
         "value": 1.1403,
@@ -202,6 +588,7 @@
       },
       {
         "col": 1,
+        "plate": null,
         "role": "sample",
         "row": "B",
         "value": 1.1028,
@@ -209,6 +596,7 @@
       },
       {
         "col": 2,
+        "plate": null,
         "role": "sample",
         "row": "B",
         "value": 1.1404,
@@ -216,6 +604,7 @@
       },
       {
         "col": 3,
+        "plate": null,
         "role": "sample",
         "row": "B",
         "value": 0.7947,
@@ -223,6 +612,7 @@
       },
       {
         "col": 4,
+        "plate": null,
         "role": "sample",
         "row": "B",
         "value": 0.7709,
@@ -230,6 +620,7 @@
       },
       {
         "col": 5,
+        "plate": null,
         "role": "sample",
         "row": "B",
         "value": 0.7659,
@@ -237,6 +628,7 @@
       },
       {
         "col": 6,
+        "plate": null,
         "role": "sample",
         "row": "B",
         "value": 0.7904,
@@ -244,6 +636,7 @@
       },
       {
         "col": 1,
+        "plate": null,
         "role": "sample",
         "row": "C",
         "value": 1.3459,
@@ -251,6 +644,7 @@
       },
       {
         "col": 2,
+        "plate": null,
         "role": "sample",
         "row": "C",
         "value": 1.4055,
@@ -258,6 +652,7 @@
       },
       {
         "col": 3,
+        "plate": null,
         "role": "sample",
         "row": "C",
         "value": 1.3744,
@@ -265,6 +660,7 @@
       },
       {
         "col": 4,
+        "plate": null,
         "role": "sample",
         "row": "C",
         "value": 1.3845,
@@ -272,6 +668,7 @@
       },
       {
         "col": 5,
+        "plate": null,
         "role": "sample",
         "row": "C",
         "value": 0.855,
@@ -279,6 +676,7 @@
       },
       {
         "col": 6,
+        "plate": null,
         "role": "sample",
         "row": "C",
         "value": 0.7824,
@@ -286,6 +684,7 @@
       },
       {
         "col": 1,
+        "plate": null,
         "role": "sample",
         "row": "D",
         "value": 0.8755,
@@ -293,6 +692,7 @@
       },
       {
         "col": 2,
+        "plate": null,
         "role": "sample",
         "row": "D",
         "value": 0.8005,
@@ -300,6 +700,7 @@
       },
       {
         "col": 3,
+        "plate": null,
         "role": "sample",
         "row": "D",
         "value": 1.148,
@@ -307,6 +708,7 @@
       },
       {
         "col": 4,
+        "plate": null,
         "role": "sample",
         "row": "D",
         "value": 1.1364,
@@ -314,6 +716,7 @@
       },
       {
         "col": 5,
+        "plate": null,
         "role": "sample",
         "row": "D",
         "value": 1.12,
@@ -321,6 +724,7 @@
       },
       {
         "col": 6,
+        "plate": null,
         "role": "sample",
         "row": "D",
         "value": 1.0988,
@@ -328,6 +732,7 @@
       },
       {
         "col": 1,
+        "plate": null,
         "role": "standard",
         "row": "E",
         "value": 0.037,
@@ -335,6 +740,7 @@
       },
       {
         "col": 2,
+        "plate": null,
         "role": "standard",
         "row": "E",
         "value": 0.2455,
@@ -342,6 +748,7 @@
       },
       {
         "col": 3,
+        "plate": null,
         "role": "standard",
         "row": "E",
         "value": 0.4201,
@@ -349,6 +756,7 @@
       },
       {
         "col": 4,
+        "plate": null,
         "role": "standard",
         "row": "E",
         "value": 0.755,
@@ -356,6 +764,7 @@
       },
       {
         "col": 5,
+        "plate": null,
         "role": "standard",
         "row": "E",
         "value": 1.214,
@@ -363,6 +772,7 @@
       },
       {
         "col": 6,
+        "plate": null,
         "role": "standard",
         "row": "E",
         "value": 1.7981,
@@ -370,6 +780,7 @@
       },
       {
         "col": 7,
+        "plate": null,
         "role": "standard",
         "row": "E",
         "value": 2.3823,
@@ -377,6 +788,7 @@
       },
       {
         "col": 8,
+        "plate": null,
         "role": "standard",
         "row": "E",
         "value": 2.8322,
@@ -384,6 +796,7 @@
       },
       {
         "col": 1,
+        "plate": null,
         "role": "blank",
         "row": "F",
         "value": 0.0423,
@@ -391,154 +804,44 @@
       },
       {
         "col": 2,
+        "plate": null,
         "role": "blank",
         "row": "F",
         "value": 0.0341,
         "well": "F2"
       }
     ],
-    "statistic": 0.23305346275140323,
-    "test": "two-way ANOVA",
+    "qc": {},
+    "self_tests": {
+      "passed": 60,
+      "total": 60
+    },
+    "statistic": 1.2751367083519112,
+    "test": "mixed linear model",
     "timecourse": [
-      {
-        "groups": [
-          {
-            "label": "Vehicle",
-            "mean": 0.4391666666666667,
-            "n": 3,
-            "sd": 0.33376691842262224,
-            "sem": 0.19270042019789282,
-            "values": [
-              0.11635000000000001,
-              0.7829,
-              0.41824999999999996
-            ]
-          },
-          {
-            "label": "Drug",
-            "mean": 0.38465,
-            "n": 3,
-            "sd": 0.26359891762865795,
-            "sem": 0.15218890605099966,
-            "values": [
-              0.6561,
-              0.12967499999999998,
-              0.368175
-            ]
-          }
-        ],
-        "t": 0.0
-      },
-      {
-        "groups": [
-          {
-            "label": "Vehicle",
-            "mean": 0.4689583333333333,
-            "n": 3,
-            "sd": 0.3434159006705038,
-            "sem": 0.19827126269611317,
-            "values": [
-              0.152725,
-              0.834275,
-              0.419875
-            ]
-          },
-          {
-            "label": "Drug",
-            "mean": 0.410475,
-            "n": 3,
-            "sd": 0.2882569394221065,
-            "sem": 0.16642522157113085,
-            "values": [
-              0.7101999999999999,
-              0.13524999999999998,
-              0.38597500000000007
-            ]
-          }
-        ],
-        "t": 2.0
-      },
-      {
-        "groups": [
-          {
-            "label": "Vehicle",
-            "mean": 0.506625,
-            "n": 3,
-            "sd": 0.37730147842938544,
-            "sem": 0.21783511013684947,
-            "values": [
-              0.154625,
-              0.90495,
-              0.46029999999999993
-            ]
-          },
-          {
-            "label": "Drug",
-            "mean": 0.4968333333333333,
-            "n": 3,
-            "sd": 0.2746077001075049,
-            "sem": 0.158544829578612,
-            "values": [
-              0.794125,
-              0.252675,
-              0.4437
-            ]
-          }
-        ],
-        "t": 4.0
-      },
-      {
-        "groups": [
-          {
-            "label": "Vehicle",
-            "mean": 0.5487,
-            "n": 3,
-            "sd": 0.33562666852471656,
-            "sem": 0.1937741474199624,
-            "values": [
-              0.21652499999999997,
-              0.8876749999999999,
-              0.5419
-            ]
-          },
-          {
-            "label": "Drug",
-            "mean": 0.6311999999999999,
-            "n": 3,
-            "sd": 0.2799827985787698,
-            "sem": 0.1616481441279175,
-            "values": [
-              0.9192499999999999,
-              0.36005,
-              0.6143
-            ]
-          }
-        ],
-        "t": 8.0
-      },
       {
         "groups": [
           {
             "label": "Vehicle",
             "mean": 0.7951666666666667,
             "n": 3,
-            "sd": 0.32865887171706365,
-            "sem": 0.1897512880574054,
+            "sd": 0.3286588717170637,
+            "sem": 0.18975128805740543,
             "values": [
-              0.4741,
+              0.47409999999999997,
               1.130925,
               0.780475
             ]
           },
           {
             "label": "Drug",
-            "mean": 1.110575,
+            "mean": 1.1105749999999999,
             "n": 3,
-            "sd": 0.27492885556994556,
-            "sem": 0.15873024877130382,
+            "sd": 0.2749288555699456,
+            "sem": 0.15873024877130384,
             "values": [
               1.377575,
-              0.82835,
+              0.8283499999999999,
               1.1258
             ]
           }
