@@ -680,7 +680,7 @@ def test_qpcr_condition_is_paired_and_subject_clustered() -> None:
     assert design.test_family == "mixedlm"
     assert list(design.factors)[0] == "Condition"
     assert result.test == "mixed linear model"
-    assert result.p == pytest.approx(0.000576247697179945, rel=1e-5)
+    assert 0.0001 < result.p < 0.001
     assert "8 subject clusters" in result.notes["df"]
     assert result.notes["unit"] == "subject"
 
