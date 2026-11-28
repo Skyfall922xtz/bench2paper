@@ -1,3 +1,5 @@
+import { isStandaloneDemo, standaloneArtifactUrl } from "./standalone";
+
 export const stages = [
   { id: "ingest", label: "Ingest" },
   { id: "schema", label: "Schema" },
@@ -233,6 +235,7 @@ export const displayLabel = (value: string) => value.charAt(0).toUpperCase() + v
 export const formatConfidence = (value: number) => `${Math.round(value * 100)}%`;
 
 export function artifactUrl(jobId: string, path: string) {
+  if (isStandaloneDemo) return standaloneArtifactUrl(jobId, path);
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
   return `/artifacts/${encodeURIComponent(jobId)}/${encodedPath}`;
 }

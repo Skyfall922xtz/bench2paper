@@ -42,6 +42,19 @@ DEMO_MODE=1 make dev
 
 Run `make demo-verify` on the presentation machine before opening the dashboard. It checks all 21 cached runs, the published artifacts, and the offline browser flow without rebuilding the cache. Open the local Vite URL and choose **Load example files**, then **Run analysis**. The plate data shows the change in statistical significance, and the unknown export shows the held-out adapter validation. Use the header selector to switch between English and 简体中文. Prewarmed replays must complete within two seconds. Use the Ubuntu environment covered by the contribution check for the presentation. Python wheels, browser binaries, and exact rendered pixels depend on the platform. Rebuild the demo cache with `make prewarm` after changing the pipeline revision. If the statistics self-test gate fails on the presentation machine, prepare and verify the cache on Ubuntu.
 
+## Standalone HTML demo
+
+Run `make prewarm` once with the canonical engines installed, then run
+`make standalone`. Open `.bench2paper/bench2paper-demo.html` directly in a
+browser. The file contains the English and Simplified Chinese dashboard, all
+21 built-in replays, the figure previews, and the downloadable artifacts.
+Select **Load example files**, choose a journal template, and run the analysis.
+The file replays its bundled examples. Use the running app to analyze new inputs.
+
+Set `STANDALONE_HTML=/path/to/demo.html` to choose the destination.
+`make standalone-test` opens the result through `file://` and verifies replay
+and downloads with browser network access disabled.
+
 ## API
 
 The API listens on `127.0.0.1:8000`. Vite proxies requests from the local workbench.

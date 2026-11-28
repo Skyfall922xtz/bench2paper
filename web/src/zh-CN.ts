@@ -10,6 +10,8 @@ export const zhCN: Record<string, string> = {
   "Dismiss error": "关闭错误提示",
   "Connecting": "正在连接",
   "API connected": "服务已连接",
+  "This HTML demo replays the bundled analyses offline.": "此 HTML 演示可离线回放内置分析结果。",
+  "This standalone demo replays its built-in files. Select Load example files to continue.": "此独立演示可回放内置文件。请选择“加载示例文件”继续。",
   "Demo mode": "演示模式",
   "The server could not complete the request (HTTP {status}).": "服务器无法完成请求（HTTP {status}）。",
   "API unavailable": "服务不可用",
