@@ -131,19 +131,22 @@ def cmd_figure(args) -> int:
             sources, inputs = [(from_dict(Design, data["design"]),
                                 from_dict(Stats, data["stats"]))], [path]
         else:
+            # Raw instrument file: delegate to P4's production orchestration
+            # (ingest P1 -> design/stats P2 -> figure/paper/bundle P3). P3 renders
+            # via viz/narrative/prov inside pipeline.run; we do not re-derive it.
+            from pipeline.run import run_pipeline
+
             try:
-                import stats  # noqa: F401  (P2 owns this package)
-            except ImportError:
-                print(
-                    f"[figure-error] instrument parsing for {path.name} needs P2's stats "
-                    f"engine (not on this branch yet).\n"
-                    f"               Use the canonical-data fixture instead:\n"
-                    f"                 python -m pipeline.cli figure --fixture demo --template nature",
-                    file=sys.stderr,
-                )
+                jr = run_pipeline([path], {}, args.template, Path(args.out))
+            except (IngestError, UnsupportedContainer, ValueError) as exc:
+                print(f"[figure-error] {exc}", file=sys.stderr)
                 return 2
-            print("[figure-error] instrument->stats wiring pending P2 integration", file=sys.stderr)
-            return 2
+            for ds in jr.datasets:
+                naive = ds.stats.alt.p if ds.stats.alt is not None else None
+                print(f"{ds.filename}: rows={ds.row_count} figure={ds.figure.kind} "
+                      f"honest p={ds.stats.p:.4g}" + (f" naive p={naive:.4g}" if naive is not None else ""))
+                print(f"  bundle: {ds.bundle.archive}")
+            return 0
     else:
         print("[figure-error] provide an INPUT Stats JSON or --fixture {plate,dose,demo}",
               file=sys.stderr)

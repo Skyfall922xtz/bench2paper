@@ -1,0 +1,37 @@
+import { defineConfig, devices } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+const webDir = fileURLToPath(new URL('.', import.meta.url));
+const projectDir = fileURLToPath(new URL('..', import.meta.url));
+const apiOrigin = 'http://127.0.0.1:18100';
+const webOrigin = 'http://127.0.0.1:15173';
+const dataDir = '.bench2paper/browser-e2e-' + process.pid;
+
+export default defineConfig({
+  testDir: './e2e',
+  timeout: 120_000,
+  expect: { timeout: 10_000 },
+  fullyParallel: false,
+  workers: 1,
+  use: {
+    ...devices['Desktop Chrome'],
+    channel: 'chromium',
+    launchOptions: { args: ['--disable-gpu'] },
+    baseURL: webOrigin,
+    trace: 'retain-on-failure',
+  },
+  webServer: [
+    {
+      command: '.venv/bin/python -m demo.fixtures "$BENCH2PAPER_DATA_DIR/fixtures" && .venv/bin/python -m uvicorn api.main:app --host 127.0.0.1 --port 18100',
+      cwd: projectDir,
+      env: { BENCH2PAPER_DATA_DIR: dataDir, DEMO_MODE: '0', MPLBACKEND: 'Agg' },
+      url: apiOrigin + '/health',
+    },
+    {
+      command: 'npm run dev -- --host 127.0.0.1 --port 15173 --strictPort',
+      cwd: webDir,
+      env: { BENCH2PAPER_API_ORIGIN: apiOrigin },
+      url: webOrigin,
+    },
+  ],
+});

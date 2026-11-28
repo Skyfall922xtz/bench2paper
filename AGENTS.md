@@ -86,7 +86,8 @@ artifacts) is a defect, not a shortcut.
   `Container`. Branch on these, not free strings.
 - **`Ingest`** carries `path, sha256, container, adapter_id, confidence,
   raw_metadata, columns, records, decisions`. `records` is `list[dict[str, Cell]]`
-  where `Cell = str|int|float|bool|None`. Internally an adapter may use a pandas
+  where `Cell = str|int|float|bool|None`. A verified synthesized adapter can
+  also supply an `adapter_validation` receipt with its YAML and held-out checks. Internally an adapter may use a pandas
   DataFrame (`schema.SchemaResult.table`); convert at the boundary with
   `schema.inference.frame_to_records`. Consumers may rebuild a DataFrame locally.
 - **`Stats`** carries the honest result (`test, statistic, df, p, p_adj,
@@ -96,6 +97,10 @@ artifacts) is a defect, not a shortcut.
   payloads without re-deriving statistics.
 - **`JobResult`** is multi-dataset (`datasets: list[DatasetResult]`) — the demo
   drops several files. `JobEvent` is the SSE shape.
+- Optional publication extensions include secondary `DatasetResult.figures` and a
+  downloadable `Bundle.manifest_path`. `Stats` may carry named effects, QC values,
+  and a measured self-test count from the stats engine. Use null for a p-value
+  or effect size only when the reported model does not define that quantity.
 - **Serialization**: use `to_dict / to_json / from_dict` (stdlib only) for the
   CLI, cache, and `reproduce.py`. `to_json` uses `allow_nan=False`.
 

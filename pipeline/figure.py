@@ -73,18 +73,19 @@ def run_figure(
         figures.extend(rendered)
         idx += len(rendered)
 
-    compliance: list[ComplianceCheck] = []
+    compliance: list[tuple[str, bool, str]] = []
     for figure, mf in figures:
         figure.files = export_figure(mf, fig_dir, figure.id, theme, dpi=figure.dpi)
-        for r in check_figure(mf, figure, theme):
-            compliance.append(ComplianceCheck(rule=f"{figure.id}:{r.rule}",
-                                              passed=r.passed, detail=r.detail))
+        for rule, passed, detail in check_figure(mf, figure, theme):
+            compliance.append((f"{figure.id}:{rule}", passed, detail))
 
     methods = " ".join(methods_paragraph(d, s) for d, s in sources)
     results = " ".join(results_draft(d, s) for d, s in sources)
     report = Report(methods=methods, results=results,
                     captions=[f.caption for f, _ in figures],
-                    compliance=compliance, stats_notes=dict(sources[0][1].notes))
+                    compliance=[ComplianceCheck(rule=r, passed=p, detail=d)
+                                for r, p, d in compliance],
+                    stats_notes=dict(sources[0][1].notes))
 
     decisions: list[Decision] = []
     for design, stats in sources:

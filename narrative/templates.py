@@ -30,7 +30,8 @@ def _stat_string(stats: Stats) -> str:
     df = ""
     if stats.df:
         df = "(" + ",".join(f"{d:g}" for d in stats.df) + ")"
-    return f"{sym}{df} = {stats.statistic:.3g}, {format_p(stats.p)}"
+    p_part = format_p(stats.p) if stats.p is not None else "p=n/a"
+    return f"{sym}{df} = {stats.statistic:.3g}, {p_part}"
 
 
 def _design_sentence(design: Design) -> str:
@@ -79,6 +80,8 @@ def methods_paragraph(design: Design, stats: Stats) -> str:
 
 
 def figure_caption(kind: str, design: Design, stats: Stats, index: int = 1) -> str:
+    # Accept the descriptive seam keys P4 uses and the canonical ChartKind.
+    kind = {"timecourse": "line", "groups": "box", "dose_response": "4pl"}.get(kind, kind)
     n = stats.n_used
     rep = stats.notes.get("replicate_type", "biological")
     resp = design.response

@@ -350,9 +350,15 @@ def render_dose(stats: Stats, design: Design, theme: Theme, *,
     return _figure_from_spec(spec, caption)
 
 
+# Public seam keys are the descriptive names P4's pipeline/publication.py calls
+# (timecourse/groups/heatmap/dose_response); canonical ChartKind aliases are also
+# accepted. Figure.kind / spec["kind"] always carry the canonical ChartKind.
 RENDERERS = {
+    "timecourse": render_timecourse,
+    "groups": render_groups,
+    "heatmap": render_heatmap,
+    "dose_response": render_dose,
     "line": render_timecourse,
     "box": render_groups,
-    "heatmap": render_heatmap,
     "4pl": render_dose,
 }

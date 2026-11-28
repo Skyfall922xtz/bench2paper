@@ -26,7 +26,7 @@ from matplotlib.figure import Figure as MplFigure
 from matplotlib.patches import Patch
 from matplotlib.text import Text
 
-from contracts import ComplianceCheck, Figure
+from contracts import Figure
 from viz.themes import Theme
 
 # Machado, Oliveira & Fernandes (2009) dichromacy matrices, severity 1.0,
@@ -125,13 +125,15 @@ def _series_colors(fig: MplFigure, figure: Figure) -> list[str]:
 # --------------------------------------------------------------------------- #
 # main entry point
 # --------------------------------------------------------------------------- #
-def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[ComplianceCheck]:
-    results: list[ComplianceCheck] = []
+def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[tuple[str, bool, str]]:
+    """Emit ``list[tuple[rule, passed, detail]]`` (the seam P4's runner consumes;
+    consumers wrap these into canonical ``ComplianceCheck`` for storage)."""
+    results: list[tuple[str, bool, str]] = []
     spec = figure.spec
     cap_low = (figure.caption or "").lower()
 
     def add(rule: str, passed: bool, detail: str):
-        results.append(ComplianceCheck(rule=rule, passed=bool(passed), detail=detail))
+        results.append((rule, bool(passed), detail))
 
     # 1. minimum font size
     sizes = [float(t.get_fontsize()) for t in _all_text(fig)]
@@ -201,9 +203,9 @@ def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[Complianc
     return results
 
 
-def all_passed(results: list[ComplianceCheck]) -> bool:
-    return all(r.passed for r in results)
+def all_passed(results: list[tuple[str, bool, str]]) -> bool:
+    return all(passed for _, passed, _ in results)
 
 
-def to_jsonable(results: list[ComplianceCheck]) -> list[dict]:
-    return [{"rule": r.rule, "passed": r.passed, "detail": r.detail} for r in results]
+def to_jsonable(results: list[tuple[str, bool, str]]) -> list[dict]:
+    return [{"rule": r, "passed": p, "detail": d} for r, p, d in results]

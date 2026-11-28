@@ -293,7 +293,7 @@ def _render(kind, stats, design, template="nature"):
 
 
 def _rules(results):
-    return {r.rule: r.passed for r in results}
+    return {rule: passed for rule, passed, _ in results}
 
 
 @pytest.mark.parametrize("kind", ["line", "box", "heatmap"])
@@ -301,7 +301,7 @@ def test_good_figures_pass(kind):
     d, s = F.build_plate()
     fig, mf = _render(kind, s, d)
     res = C.check_figure(mf, fig, get_theme("nature"))
-    assert C.all_passed(res), [r for r in res if not r.passed]
+    assert C.all_passed(res), [r for r in res if not r[1]]
 
 
 def test_dose_passes():
@@ -508,4 +508,12 @@ def test_cli_instrument_honest_error(tmp_path):
     f = tmp_path / "data.xlsx"
     f.write_bytes(b"not a real xlsx")
     proc = _run_cli(["figure", str(f)], REPO)
-    assert proc.returncode == 2 and "--fixture" in proc.stderr
+    assert proc.returncode == 2  # ingest fails loudly, no guessing
+
+
+def test_cli_canonical_plate_vertical_slice(tmp_path):
+    # instrument -> P1 ingest -> P2 mixed model -> P3 figure, via P4 orchestration
+    proc = _run_cli(["figure", str(REPO / "data" / "plate_run_07.xlsx"),
+                     "--template", "nature", "--out", str(tmp_path / "out")], REPO)
+    assert proc.returncode == 0, proc.stderr
+    assert "honest p=" in proc.stdout and "naive p=" in proc.stdout
