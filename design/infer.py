@@ -10,7 +10,7 @@ _WELL_ID = re.compile(r"^(?P<subject>.+)-W(?P<technical>\d+)$", re.IGNORECASE)
 
 
 def _levels(frame: pd.DataFrame, name: str) -> list[str]:
-    return sorted(frame[name].dropna().astype(str).unique().tolist())
+    return list(dict.fromkeys(frame[name].dropna().astype(str).unique().tolist()))
 
 
 def _technical_replication(

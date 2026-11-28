@@ -1,4 +1,4 @@
-from __future__ import annotations
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -6,6 +6,7 @@ import pytest
 
 from contracts import Column, Design
 from design.infer import infer_design
+from stats.selector import bh_adjust, pairwise_tests, select_test
 
 
 def column(name: str, role: str) -> Column:
@@ -108,7 +109,7 @@ def test_infer_independent_group_family(
 
     design = design_for(frame, roles)
 
-    assert design.factors["arm"] == sorted(arms)
+    assert design.factors["arm"] == arms
     assert design.pairing is False
     assert design.test_family == expected
     assert design.replication.n_tech == 1
@@ -161,3 +162,246 @@ def test_infer_decision_log_records_each_factual_choice() -> None:
         "test_family",
     }
     assert all(0.0 <= decision.confidence <= 1.0 for decision in design.decisions)
+
+
+def test_infer_preserves_declared_factor_order() -> None:
+    frame = pd.DataFrame({"arm": ["vehicle", "drug", "vehicle", "drug"], "signal": [1.0, 2.0, 3.0, 4.0]})
+    design = design_for(frame, {"arm": "factor", "signal": "signal"})
+
+    assert design.factors["arm"] == ["vehicle", "drug"]
+
+
+def test_selector_chooses_ttest_when_group_assumptions_pass() -> None:
+    frame = pd.DataFrame(
+        {"arm": ["control"] * 5 + ["treated"] * 5, "signal": [1, 2, 3, 4, 5, 4, 5, 6, 7, 8]}
+    )
+    design = design_for(frame, {"arm": "factor", "signal": "signal"})
+
+    result = select_test(frame, design, "signal")
+
+    assert result.test == "independent t-test"
+    assert result.statistic == pytest.approx(-3.0)
+    assert result.df == "8"
+    assert result.p == pytest.approx(0.01707168123378265)
+    assert result.effect == pytest.approx(("cohens_d", -1.8973665961010275))
+    assert result.ci == pytest.approx((-5.306004135204166, -0.6939958647958342))
+    assert result.assumptions["shapiro"] is True
+    assert result.assumptions["levene"] is True
+    assert result.n_used == 10
+
+
+def test_selector_chooses_mann_whitney_for_nonnormal_groups() -> None:
+    frame = pd.DataFrame(
+        {
+            "arm": ["control"] * 6 + ["treated"] * 6,
+            "signal": [0, 0, 0, 0, 1, 10, 0, 0, 0, 1, 2, 20],
+        }
+    )
+    design = design_for(frame, {"arm": "factor", "signal": "signal"})
+
+    result = select_test(frame, design, "signal")
+
+    assert result.test == "Mann-Whitney U"
+    assert result.statistic == pytest.approx(14.5)
+    assert result.p == pytest.approx(0.5913701470998489)
+    assert result.assumptions["shapiro"] is False
+    assert result.effect[0] == "cohens_d"
+    assert result.ci is not None
+
+
+def test_selector_chooses_paired_ttest_for_normal_differences() -> None:
+    frame = pd.DataFrame(
+        {
+            "subject": ["M1", "M2", "M3", "M4", "M5"] * 2,
+            "arm": ["control"] * 5 + ["treated"] * 5,
+            "signal": [1, 2, 3, 4, 5, 2, 3.2, 3.8, 5.1, 5.9],
+        }
+    )
+    design = design_for(frame, {"subject": "sample", "arm": "factor", "signal": "signal"})
+
+    result = select_test(frame, design, "signal")
+
+    assert result.test == "paired t-test"
+    assert result.statistic == pytest.approx(14.142135623730951)
+    assert result.df == "4"
+    assert result.p == pytest.approx(0.00014512817061319757)
+    assert result.effect == pytest.approx(("cohens_dz", 6.32455532033676))
+    assert result.assumptions["shapiro_differences"] is True
+
+
+def test_selector_chooses_exact_wilcoxon_for_nonnormal_differences() -> None:
+    frame = pd.DataFrame(
+        {
+            "subject": [f"M{i}" for i in range(8)] * 2,
+            "arm": ["control"] * 8 + ["treated"] * 8,
+            "signal": list(range(8)) + [1, 2, 3, 4, 5, 6, 7, 12],
+        }
+    )
+    design = design_for(frame, {"subject": "sample", "arm": "factor", "signal": "signal"})
+
+    result = select_test(frame, design, "signal")
+
+    assert result.test == "Wilcoxon signed-rank"
+    assert result.statistic == pytest.approx(0.0)
+    assert result.p == pytest.approx(0.0078125)
+    assert result.assumptions["shapiro_differences"] is False
+    assert result.df == "8"
+
+
+def test_selector_uses_anova_and_tukey_with_bh_for_three_groups() -> None:
+    frame = pd.DataFrame(
+        {
+            "arm": ["low"] * 5 + ["mid"] * 5 + ["high"] * 5,
+            "signal": [1, 2, 3, 4, 5, 2, 3, 4, 5, 6, 4, 5, 6, 7, 8],
+        }
+    )
+    design = design_for(frame, {"arm": "factor", "signal": "signal"})
+
+    omnibus = select_test(frame, design, "signal")
+    contrasts = pairwise_tests(frame, design, "signal")
+
+    assert omnibus.test == "one-way ANOVA"
+    assert omnibus.statistic == pytest.approx(4.666666666666664)
+    assert omnibus.p == pytest.approx(0.03167635202407839)
+    assert omnibus.effect[0] == "eta_squared"
+    assert omnibus.ci == pytest.approx((0.014591710948051258, 0.4782433358951576))
+    assert contrasts[0].test == "Tukey HSD"
+    assert contrasts[1].statistic == pytest.approx(4.242640687119288)
+    assert [item.p for item in contrasts] == pytest.approx([0.59077061, 0.02772192, 0.15457997])
+    assert [item.p_adj for item in contrasts] == pytest.approx(
+        [0.59077061, 0.0831657467, 0.231869955]
+    )
+    assert all(item.correction == "BH" for item in contrasts)
+
+
+def test_selector_uses_kruskal_and_dunn_for_nonnormal_groups() -> None:
+    frame = pd.DataFrame(
+        {
+            "arm": ["low"] * 6 + ["mid"] * 6 + ["high"] * 6,
+            "signal": [0, 0, 0, 0, 1, 10, 0, 0, 1, 2, 3, 20, 0, 1, 2, 3, 4, 30],
+        }
+    )
+    design = design_for(frame, {"arm": "factor", "signal": "signal"})
+
+    omnibus = select_test(frame, design, "signal")
+    contrasts = pairwise_tests(frame, design, "signal")
+
+    assert omnibus.test == "Kruskal-Wallis"
+    assert omnibus.statistic == pytest.approx(2.848952590959204)
+    assert omnibus.p == pytest.approx(0.2406344515651748)
+    assert omnibus.assumptions["shapiro_residuals"] is False
+    assert omnibus.ci is not None
+    assert contrasts[0].test == "Dunn"
+    assert len(contrasts) == 3
+    assert all(item.correction == "BH" and item.p_adj >= item.p for item in contrasts)
+
+
+def test_selector_two_way_interaction_matches_statsmodels() -> None:
+    rows = []
+    for arm, arm_value in [("low", 0), ("high", 2)]:
+        for duration, duration_value in [("short", 0), ("long", 3)]:
+            for index, noise in enumerate([-0.3, -0.1, 0.1, 0.3]):
+                rows.append(
+                    {
+                        "arm": arm,
+                        "duration": duration,
+                        "signal": arm_value + duration_value + 2 * arm_value * duration_value + noise,
+                        "sample": f"{arm}-{duration}-{index}",
+                    }
+                )
+    frame = pd.DataFrame(rows)
+    design = design_for(
+        frame,
+        {"arm": "factor", "duration": "factor", "signal": "signal", "sample": "sample"},
+    )
+
+    result = select_test(frame, design, "signal")
+
+    assert result.test == "two-way ANOVA (interaction)"
+    assert result.statistic == pytest.approx(2160.0)
+    assert result.df == "1,12"
+    assert result.p == pytest.approx(6.430895174435174e-15)
+    assert result.effect[0] == "partial_eta_squared"
+    assert result.effect[1] == pytest.approx(144.0 / 144.8)
+    assert result.ci == pytest.approx((0.9874818079750002, 0.997634246707382))
+
+
+def test_bh_adjustment_matches_statsmodels() -> None:
+    assert bh_adjust([0.01, 0.04, 0.2]) == pytest.approx([0.03, 0.06, 0.2])
+    assert bh_adjust([]) == []
+    assert bh_adjust([0.0, 1.0]) == pytest.approx([0.0, 1.0])
+
+
+def test_selector_repeated_measures_matches_mixedlm() -> None:
+    rows = []
+    for subject_index in range(8):
+        for time in range(4):
+            rows.append(
+                {
+                    "subject": f"M{subject_index + 1}",
+                    "arm": "control" if subject_index < 4 else "treated",
+                    "time": time,
+                    "well": f"M{subject_index + 1}-W{time + 1}",
+                    "signal": np.sin(subject_index) * 2
+                    + (1.5 if subject_index >= 4 else 0)
+                    + time * 0.4
+                    + np.cos((subject_index + 1) * (time + 2)) * 0.3,
+                }
+            )
+    frame = pd.DataFrame(rows)
+    design = design_for(
+        frame,
+        {"subject": "sample", "arm": "factor", "time": "time", "well": "well", "signal": "signal"},
+    )
+
+    result = select_test(frame, design, "signal")
+
+    assert design.test_family == "rm_anova"
+    assert result.test == "mixed linear model"
+    assert result.statistic == pytest.approx(-0.18260810276442804)
+    assert result.p == pytest.approx(0.8551055261649344, abs=1e-8)
+    assert result.effect == pytest.approx(("cohens_d", -0.6188456619269134))
+    assert result.ci == pytest.approx((-7.261021945475026, 6.023330621621198), abs=1e-7)
+    assert result.assumptions["shapiro_residuals"] is False
+    assert result.assumptions["shapiro_p"] == pytest.approx(0.03569869365697384)
+    assert result.assumptions["icc"] == pytest.approx(0.9564643140941892, abs=1e-7)
+    assert result.n_used == 32
+
+
+def test_explicit_wilcoxon_family_uses_signed_rank_not_independent_groups() -> None:
+    frame = pd.DataFrame(
+        {
+            "subject": ["M1", "M2", "M3", "M4", "M1", "M2", "M3", "M4"],
+            "arm": ["control"] * 4 + ["treated"] * 4,
+            "signal": [1, 2, 3, 4, 2, 3, 4, 10],
+        }
+    )
+    design = replace(
+        design_for(frame, {"subject": "sample", "arm": "factor", "signal": "signal"}),
+        test_family="wilcoxon",
+    )
+
+    result = select_test(frame, design, "signal")
+
+    assert result.test == "Wilcoxon signed-rank"
+    assert result.df == "4"
+
+
+def test_selector_four_parameter_logistic_dose_response() -> None:
+    frame = pd.DataFrame(
+        {
+            "dose": [0.01, 0.1, 1, 10, 100, 1000],
+            "signal": [100.3799099549391, 99.48277715046781, 95.35192455177858, 59.7, 24.948075448221406, 20.217222849532174],
+        }
+    )
+    design = design_for(frame, {"dose": "dose", "signal": "signal"})
+
+    result = select_test(frame, design, "signal")
+
+    assert result.test == "four-parameter logistic regression"
+    assert result.df == "3,2"
+    assert result.p == pytest.approx(4.898566224071217e-05)
+    assert result.effect[0] == "ec50"
+    assert result.effect[1] == pytest.approx(9.86530223)
+    assert result.ci == pytest.approx((9.17515821, 10.60735802))
+    assert result.assumptions["shapiro_residuals"] is True

@@ -1,0 +1,417 @@
+from __future__ import annotations
+
+import itertools
+import math
+import re
+
+import numpy as np
+import pandas as pd
+from scipy import optimize, stats
+from statsmodels.formula.api import ols
+from statsmodels.stats.anova import anova_lm
+from statsmodels.stats.multicomp import pairwise_tukeyhsd
+from statsmodels.stats.multitest import multipletests
+
+from contracts import Design, Stats
+from stats.models import fit_mixed_model
+
+_WELL_ID = re.compile(r"^(?P<subject>.+)-W\d+$", re.IGNORECASE)
+_ALPHA = 0.05
+
+
+def bh_adjust(pvalues: list[float]) -> list[float]:
+    if not pvalues:
+        return []
+    return multipletests(pvalues, alpha=_ALPHA, method="fdr_bh")[1].tolist()
+
+
+def _clean(frame: pd.DataFrame, design: Design, signal: str) -> pd.DataFrame:
+    required = [signal, *design.factors]
+    required += [name for name in (design.time_col, design.dose_col, design.blocking, design.replication.subject_col, design.replication.technical_col) if name]
+    missing = sorted(set(required) - set(frame.columns))
+    if missing:
+        raise ValueError(f"Missing analysis columns: {missing}")
+    clean = frame.dropna(subset=list(dict.fromkeys(required))).copy()
+    clean[signal] = pd.to_numeric(clean[signal], errors="raise")
+    clean = clean[np.isfinite(clean[signal])]
+    if clean.empty:
+        raise ValueError("No finite observations are available")
+    return clean
+
+
+def _pass(value: float) -> bool:
+    return bool(value >= _ALPHA)
+
+
+def _cohens_d(left: np.ndarray, right: np.ndarray, equal_var: bool = True) -> float:
+    if equal_var:
+        denominator = math.sqrt(((len(left) - 1) * left.var(ddof=1) + (len(right) - 1) * right.var(ddof=1)) / (len(left) + len(right) - 2))
+    else:
+        denominator = math.sqrt(left.var(ddof=1) / len(left) + right.var(ddof=1) / len(right))
+    if denominator == 0:
+        return 0.0 if left.mean() == right.mean() else math.copysign(math.inf, left.mean() - right.mean())
+    return float((left.mean() - right.mean()) / denominator)
+
+
+def _difference_ci(left: np.ndarray, right: np.ndarray, equal_var: bool) -> tuple[float, float]:
+    difference = float(left.mean() - right.mean())
+    if equal_var:
+        degrees = len(left) + len(right) - 2
+        standard_error = math.sqrt(((len(left) - 1) * left.var(ddof=1) + (len(right) - 1) * right.var(ddof=1)) / degrees * (1 / len(left) + 1 / len(right)))
+    else:
+        first = left.var(ddof=1) / len(left)
+        second = right.var(ddof=1) / len(right)
+        degrees = (first + second) ** 2 / (first**2 / (len(left) - 1) + second**2 / (len(right) - 1))
+        standard_error = math.sqrt(first + second)
+    margin = stats.t.ppf(0.975, degrees) * standard_error
+    return difference - margin, difference + margin
+
+
+def _notes(design: Design, n_used: int, assumptions: dict[str, bool | float], correction: str | None) -> list[str]:
+    notes = [
+        f"n={n_used}",
+        f"replicate={design.replication.level}",
+        f"n_bio={design.replication.n_bio}",
+        f"n_tech={design.replication.n_tech}",
+    ]
+    notes.extend(f"{key}={'pass' if value else 'fail'}" for key, value in assumptions.items() if isinstance(value, bool))
+    if correction:
+        notes.append(f"correction={correction}")
+    return notes
+
+
+def _independent(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
+    factor = next(iter(design.factors))
+    levels = design.factors[factor]
+    if len(levels) != 2:
+        raise ValueError("Independent two-group selection requires exactly two levels")
+    left = frame.loc[frame[factor].astype(str) == levels[0], signal].to_numpy(dtype=float)
+    right = frame.loc[frame[factor].astype(str) == levels[1], signal].to_numpy(dtype=float)
+    if min(len(left), len(right)) < 2:
+        raise ValueError("Each independent group requires at least two observations")
+    shapiro_values = [stats.shapiro(group).pvalue for group in (left, right)]
+    levene_p = float(stats.levene(left, right, center="median").pvalue)
+    normal = all(_pass(value) for value in shapiro_values)
+    equal_var = _pass(levene_p)
+    assumptions: dict[str, bool | float] = {
+        "shapiro": normal,
+        "shapiro_p": float(min(shapiro_values)),
+        "levene": equal_var,
+        "levene_p": levene_p,
+    }
+    if normal:
+        test = stats.ttest_ind(left, right, equal_var=equal_var)
+        name = "independent t-test" if equal_var else "Welch t-test"
+        degrees = len(left) + len(right) - 2 if equal_var else float(test.df)
+        df = str(int(degrees)) if equal_var else f"{degrees:.6g}"
+        ci = _difference_ci(left, right, equal_var)
+    else:
+        test = stats.mannwhitneyu(left, right, alternative="two-sided", method="auto")
+        name = "Mann-Whitney U"
+        df = "NA"
+        ci = _difference_ci(left, right, False)
+    return Stats(
+        test=name,
+        statistic=float(test.statistic),
+        df=df,
+        p=float(test.pvalue),
+        p_adj=float(test.pvalue),
+        correction=None,
+        effect=("cohens_d", _cohens_d(left, right, equal_var)),
+        ci=ci,
+        assumptions=assumptions,
+        n_used=len(left) + len(right),
+        notes=_notes(design, len(left) + len(right), assumptions, None),
+    )
+
+
+def _exact_wilcoxon(differences: np.ndarray) -> tuple[float, float]:
+    nonzero = differences[differences != 0]
+    if not len(nonzero):
+        return 0.0, 1.0
+    ranks = stats.rankdata(np.abs(nonzero))
+    observed = abs(float(np.sum(np.sign(nonzero) * ranks)))
+    if len(nonzero) <= 16:
+        totals = [abs(float(np.sum(signs * ranks))) for signs in itertools.product((-1, 1), repeat=len(nonzero))]
+        return float(min(np.sum(nonzero * ranks > 0), np.sum(nonzero * ranks < 0))), float(np.mean(np.asarray(totals) >= observed - 1e-12))
+    result = stats.wilcoxon(nonzero, alternative="two-sided", method="approx")
+    return float(result.statistic), float(result.pvalue)
+
+
+def _paired(frame: pd.DataFrame, design: Design, signal: str, force_nonparametric: bool = False) -> Stats:
+    factor = next(iter(design.factors))
+    subject = design.replication.subject_col
+    if subject is None:
+        raise ValueError("Paired analysis requires subject IDs")
+    levels = design.factors[factor]
+    wide = frame.pivot_table(index=subject, columns=factor, values=signal, aggfunc="mean").dropna(subset=levels)
+    left = wide[levels[0]].to_numpy(dtype=float)
+    right = wide[levels[1]].to_numpy(dtype=float)
+    if len(left) < 2:
+        raise ValueError("Paired analysis requires at least two complete pairs")
+    differences = right - left
+    shapiro_p = float(stats.shapiro(differences).pvalue)
+    normal = _pass(shapiro_p)
+    assumptions: dict[str, bool | float] = {"shapiro_differences": normal, "shapiro_p": shapiro_p}
+    if normal and not force_nonparametric:
+        result = stats.ttest_rel(right, left)
+        name = "paired t-test"
+        df = str(len(differences) - 1)
+        ci = stats.t.interval(0.95, len(differences) - 1, loc=differences.mean(), scale=stats.sem(differences))
+        statistic = float(result.statistic)
+        pvalue = float(result.pvalue)
+    else:
+        statistic, pvalue = _exact_wilcoxon(differences)
+        name = "Wilcoxon signed-rank"
+        df = str(len(differences))
+        walsh = np.subtract.outer(differences, differences)[np.triu_indices(len(differences), 1)] / 2
+        location = float(np.median(walsh))
+        margin = stats.norm.ppf(0.975) * float(np.std(walsh, ddof=1) / math.sqrt(len(walsh)))
+        ci = location - margin, location + margin
+    denominator = float(differences.std(ddof=1))
+    effect = 0.0 if denominator == 0 and differences.mean() == 0 else float(differences.mean() / denominator)
+    return Stats(name, statistic, df, pvalue, pvalue, None, ("cohens_dz", effect), (float(ci[0]), float(ci[1])), assumptions, len(differences), notes=_notes(design, len(differences), assumptions, None))
+
+
+def _groups(frame: pd.DataFrame, design: Design, signal: str) -> list[np.ndarray]:
+    factor = next(iter(design.factors))
+    return [frame.loc[frame[factor].astype(str) == level, signal].to_numpy(dtype=float) for level in design.factors[factor]]
+
+
+def _eta_ci(statistic: float, numerator_df: float, denominator_df: float, scale: float) -> tuple[float, float]:
+    if not np.isfinite(statistic):
+        return 1.0, 1.0
+    noncentral = [float(stats.ncf.ppf(probability, numerator_df, denominator_df, statistic)) for probability in (0.025, 0.975)]
+    squared_effects = [value / scale for value in noncentral]
+    return squared_effects[0] / (1 + squared_effects[0]), squared_effects[1] / (1 + squared_effects[1])
+
+
+def _kruskal_ci(groups: list[np.ndarray]) -> tuple[float, float]:
+    rng = np.random.default_rng(0)
+    n_used = sum(map(len, groups))
+    effects = []
+    for _ in range(3999):
+        resampled = [rng.choice(group, size=len(group), replace=True) for group in groups]
+        statistic = float(stats.kruskal(*resampled).statistic)
+        effects.append(statistic / (n_used - 1))
+    return float(np.quantile(effects, 0.025)), float(np.quantile(effects, 0.975))
+
+
+def _omnibus(frame: pd.DataFrame, design: Design, signal: str, force_nonparametric: bool = False) -> tuple[Stats, bool]:
+    groups = _groups(frame, design, signal)
+    if len(groups) < 2 or any(len(group) < 2 for group in groups):
+        raise ValueError("Omnibus analysis requires at least two observations per group")
+    residuals = np.concatenate([group - group.mean() for group in groups])
+    shapiro_p = float(stats.shapiro(residuals).pvalue)
+    levene_p = float(stats.levene(*groups, center="median").pvalue)
+    normal = _pass(shapiro_p)
+    variance = _pass(levene_p)
+    assumptions: dict[str, bool | float] = {
+        "shapiro_residuals": normal,
+        "shapiro_p": shapiro_p,
+        "levene": variance,
+        "levene_p": levene_p,
+    }
+    n_used = sum(map(len, groups))
+    correction = "BH" if len(groups) > 2 else None
+    if normal and variance and not force_nonparametric:
+        result = stats.f_oneway(*groups)
+        grand_mean = np.concatenate(groups).mean()
+        between = sum(len(group) * (group.mean() - grand_mean) ** 2 for group in groups)
+        total = sum(np.sum((group - grand_mean) ** 2) for group in groups)
+        effect = float(between / total)
+        name = "one-way ANOVA"
+        df = f"{len(groups) - 1},{n_used - len(groups)}"
+        ci = _eta_ci(float(result.statistic), len(groups) - 1, n_used - len(groups), n_used)
+    else:
+        result = stats.kruskal(*groups)
+        effect = float(result.statistic / (n_used - 1))
+        name = "Kruskal-Wallis"
+        df = str(len(groups) - 1)
+        ci = _kruskal_ci(groups)
+    return Stats(name, float(result.statistic), df, float(result.pvalue), float(result.pvalue), correction, ("eta_squared", effect), ci, assumptions, n_used, notes=_notes(design, n_used, assumptions, correction)), normal and variance and not force_nonparametric
+
+
+def _q(name: str) -> str:
+    return 'Q("' + name.replace("\\", "\\\\").replace('"', '\\"') + '")'
+
+
+def _two_way(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
+    first, second = list(design.factors)[:2]
+    formula = f"{_q(signal)} ~ C({_q(first)}) * C({_q(second)})"
+    fit = ols(formula, data=frame).fit()
+    table = anova_lm(fit, typ=2)
+    term = f"C({_q(first)}):C({_q(second)})"
+    row = table.loc[term]
+    residuals = fit.resid.to_numpy()
+    cells = [group[signal].to_numpy(dtype=float) for _, group in frame.groupby([first, second], observed=True)]
+    shapiro_p = float(stats.shapiro(residuals).pvalue)
+    levene_p = float(stats.levene(*cells, center="median").pvalue)
+    assumptions: dict[str, bool | float] = {
+        "shapiro_residuals": _pass(shapiro_p),
+        "shapiro_p": shapiro_p,
+        "levene": _pass(levene_p),
+        "levene_p": levene_p,
+    }
+    effect = float(row["sum_sq"] / (row["sum_sq"] + table.loc["Residual", "sum_sq"]))
+    ci = _eta_ci(float(row["F"]), float(row["df"]), float(table.loc["Residual", "df"]), float(table.loc["Residual", "df"] + row["df"] + 1))
+    return Stats(
+        "two-way ANOVA (interaction)",
+        float(row["F"]),
+        f"{int(row['df'])},{int(table.loc['Residual', 'df'])}",
+        float(row["PR(>F)"]),
+        float(row["PR(>F)"]),
+        None,
+        ("partial_eta_squared", effect),
+        ci,
+        assumptions,
+        len(frame),
+        notes=_notes(design, len(frame), assumptions, None),
+    )
+
+
+def _subjects(frame: pd.DataFrame, design: Design) -> pd.Series:
+    column = design.replication.subject_col
+    if column is None:
+        raise ValueError("Repeated analysis requires subject IDs")
+    values = frame[column].astype(str)
+    if column == design.replication.technical_col:
+        extracted = values.str.extract(_WELL_ID, expand=False)
+        values = extracted.fillna(values)
+    return values
+
+
+def _repeated(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
+    terms = []
+    if design.time_col:
+        terms.append(f"C({_q(design.time_col)})")
+    terms.extend(f"C({_q(name)})" for name in design.factors)
+    if design.blocking:
+        terms.append(f"C({_q(design.blocking)})")
+    formula = f"{_q(signal)} ~ " + " * ".join(terms)
+    effect_term = None
+    for name in design.factors:
+        for level in design.factors[name][1:]:
+            candidate = f"C({_q(name)})[T.{level}]"
+            effect_term = candidate
+            break
+        if effect_term:
+            break
+    if effect_term is None and design.time_col:
+        effect_term = f"C({_q(design.time_col)})[T.{design.factors.get(design.time_col, sorted(frame[design.time_col].astype(str).unique()))[-1]}]"
+    if effect_term is None:
+        raise ValueError("Repeated analysis requires a between-subject or time effect")
+    fitted = fit_mixed_model(frame, signal, _subjects(frame, design), formula, effect_term)
+    assumptions: dict[str, bool | float] = {
+        "icc": fitted.icc,
+        "shapiro_residuals": _pass(fitted.residual_shapiro_p),
+        "shapiro_p": fitted.residual_shapiro_p,
+    }
+    standard_deviation = fitted.residual_sd
+    effect = fitted.estimate / standard_deviation
+    ci = fitted.ci[0] / standard_deviation, fitted.ci[1] / standard_deviation
+    notes = _notes(design, len(frame), assumptions, None) + [
+        f"icc={fitted.icc:.6g}",
+        "convergence=pass",
+        "inference=asymptotic",
+    ]
+    return Stats("mixed linear model", fitted.statistic, f"normal; {_subjects(frame, design).nunique()} subject clusters", fitted.p, fitted.p, None, ("cohens_d", effect), ci, assumptions, len(frame), notes=notes)
+
+
+def _four_pl(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
+    dose_col = design.dose_col
+    if dose_col is None:
+        raise ValueError("Dose-response analysis requires a dose column")
+    dose = pd.to_numeric(frame[dose_col], errors="raise").to_numpy(dtype=float)
+    signal = frame[signal].to_numpy(dtype=float)
+    if len(dose) < 5 or np.any(dose < 0) or np.unique(dose).size < 4:
+        raise ValueError("Four-parameter logistic regression requires at least four distinct nonnegative doses")
+
+    def model(x: np.ndarray, bottom: float, top: float, ec50: float, hill: float) -> np.ndarray:
+        return bottom + (top - bottom) / (1 + (x / ec50) ** hill)
+
+    parameters, covariance = optimize.curve_fit(model, dose, signal, p0=(signal.min(), signal.max(), np.median(dose[dose > 0]) if np.any(dose > 0) else 1.0, 1.0), bounds=([-np.inf, 0, 1e-12, 0.01], [np.inf, np.inf, np.inf, 20]), maxfev=100000)
+    residuals = signal - model(dose, *parameters)
+    sse = float(np.sum(residuals**2))
+    sst = float(np.sum((signal - signal.mean()) ** 2))
+    degrees = len(dose) - 4
+    statistic = ((sst - sse) / 3) / (sse / degrees) if sse else math.inf
+    pvalue = float(stats.f.sf(statistic, 3, degrees))
+    ec50 = float(parameters[2])
+    margin = stats.t.ppf(0.975, degrees) * math.sqrt(covariance[2, 2]) / ec50
+    ci = ec50 * math.exp(-margin), ec50 * math.exp(margin)
+    shapiro_p = float(stats.shapiro(residuals).pvalue)
+    assumptions: dict[str, bool | float] = {"shapiro_residuals": _pass(shapiro_p), "shapiro_p": shapiro_p}
+    return Stats("four-parameter logistic regression", statistic, f"3,{degrees}", pvalue, pvalue, None, ("ec50", ec50), ci, assumptions, len(dose), notes=_notes(design, len(dose), assumptions, None))
+
+
+def select_test(frame: pd.DataFrame, design: Design, signal: str) -> Stats:
+    clean = _clean(frame, design, signal)
+    family = design.test_family
+    if family in {"t2"}:
+        return _independent(clean, design, signal)
+    if family in {"paired_t", "wilcoxon"}:
+        return _paired(clean, design, signal, force_nonparametric=family == "wilcoxon")
+    if family in {"anova", "kruskal"}:
+        return _omnibus(clean, design, signal, force_nonparametric=family == "kruskal")[0]
+    if family == "anova2":
+        return _two_way(clean, design, signal)
+    if family in {"rm_anova", "mixedlm"}:
+        return _repeated(clean, design, signal)
+    if family == "4pl":
+        return _four_pl(clean, design, signal)
+    raise ValueError(f"Unsupported test family: {family}")
+
+
+def _dunn(left: np.ndarray, right: np.ndarray, all_values: np.ndarray) -> tuple[float, float]:
+    ranks = stats.rankdata(all_values)
+    n = len(ranks)
+    left_ranks = ranks[: len(left)]
+    right_ranks = ranks[len(left) :]
+    _, tie_counts = np.unique(all_values, return_counts=True)
+    tie_term = np.sum(tie_counts**3 - tie_counts) / (12 * (n - 1))
+    denominator = math.sqrt((n * (n + 1) / 12 - tie_term) * (1 / len(left) + 1 / len(right)))
+    statistic = float((left_ranks.mean() - right_ranks.mean()) / denominator)
+    return statistic, float(2 * stats.norm.sf(abs(statistic)))
+
+
+def pairwise_tests(frame: pd.DataFrame, design: Design, signal: str) -> list[Stats]:
+    clean = _clean(frame, design, signal)
+    groups = _groups(clean, design, signal)
+    if len(groups) < 3:
+        raise ValueError("Post-hoc tests require at least three groups")
+    factor = next(iter(design.factors))
+    labels = design.factors[factor]
+    pairs = list(itertools.combinations(range(len(groups)), 2))
+    omnibus, parametric = _omnibus(clean, design, signal, force_nonparametric=design.test_family == "kruskal")
+    if parametric:
+        tukey = pairwise_tukeyhsd(clean[signal].to_numpy(), clean[factor].astype(str).to_numpy())
+        internal_pairs = list(itertools.combinations(range(len(tukey.groupsunique)), 2))
+        pvalue_by_labels = {tuple(sorted((str(tukey.groupsunique[left]), str(tukey.groupsunique[right])))): float(tukey.pvalues[index]) for index, (left, right) in enumerate(internal_pairs)}
+        ci_by_labels = {tuple(sorted((str(tukey.groupsunique[left]), str(tukey.groupsunique[right])))): (float(tukey.confint[index, 0]), float(tukey.confint[index, 1])) for index, (left, right) in enumerate(internal_pairs)}
+        pvalues = np.asarray([pvalue_by_labels[tuple(sorted((labels[left], labels[right])))] for left, right in pairs])
+        test_name = "Tukey HSD"
+        cis = [ci_by_labels[tuple(sorted((labels[left], labels[right])))] for left, right in pairs]
+    else:
+        joined = np.concatenate(groups)
+        pvalues = []
+        statistics = []
+        for left_index, right_index in pairs:
+            statistic, pvalue = _dunn(groups[left_index], groups[right_index], joined)
+            statistics.append(statistic)
+            pvalues.append(pvalue)
+        pvalues = np.asarray(pvalues)
+        test_name = "Dunn"
+        cis = None
+    adjusted = bh_adjust(pvalues.tolist())
+    results = []
+    for index, (left_index, right_index) in enumerate(pairs):
+        left, right = groups[left_index], groups[right_index]
+        difference = float(left.mean() - right.mean())
+        if cis is not None:
+            ci = cis[index]
+        else:
+            margin = stats.norm.ppf(0.975) * math.sqrt(left.var(ddof=1) / len(left) + right.var(ddof=1) / len(right))
+            ci = difference - margin, difference + margin
+        results.append(Stats(test_name, float(stats.studentized_range.isf(pvalues[index], len(groups), len(clean) - len(groups))) if parametric else float(statistics[index]), "NA", float(pvalues[index]), float(adjusted[index]), "BH", ("cohens_d", _cohens_d(left, right)), ci, omnibus.assumptions, len(left) + len(right), notes=_notes(design, len(left) + len(right), omnibus.assumptions, "BH")))
+    return results
