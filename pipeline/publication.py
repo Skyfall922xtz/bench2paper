@@ -18,7 +18,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 _PLOT_LOCK = Lock()
 _FIGURE_FORMATS = {"png", "svg", "pdf", "tiff"}
-_KIND: dict[str, ChartKind] = {"timecourse": "line", "groups": "box", "heatmap": "heatmap", "dose_response": "4pl"}
 
 
 class PublicationUnavailable(ValueError):
@@ -69,13 +68,13 @@ class P3Stages:
         narrative = _module("narrative.templates")
         from matplotlib import rc_context
 
-        plots: list[tuple[str, Stats]] = []
+        plots: list[tuple[ChartKind, Stats]] = []
         if stats.timecourse:
-            plots.append(("timecourse", stats))
+            plots.append(("line", stats))
         if stats.dose_points and stats.dose_fit is not None:
-            plots.append(("dose_response", stats))
+            plots.append(("4pl", stats))
         if stats.groups:
-            plots.append(("groups", stats))
+            plots.append(("box", stats))
         if stats.plate:
             # Preserve the engine's plate associations. A heatmap is a single plate.
             plates = dict.fromkeys(well.plate for well in stats.plate)
@@ -94,16 +93,18 @@ class P3Stages:
                 try:
                     caption = narrative.figure_caption(kind, design, plot_stats, index)
                     figure, rendered = renderers.RENDERERS[kind](plot_stats, design, theme, figure_id=figure_id, caption=caption)
-                except (AttributeError, TypeError) as error:
+                except (AttributeError, KeyError, TypeError) as error:
                     raise PublicationUnavailable(f"P3 could not render the canonical {kind} result: {error}") from error
-                if not isinstance(figure, Figure) or not figure.spec:
+                if not isinstance(figure, Figure) or not isinstance(figure.spec, dict) or not figure.spec:
                     raise PublicationUnavailable("The P3 renderer did not return a canonical Figure with a reusable spec.")
+                if figure.kind != kind or figure.spec.get("kind") != kind:
+                    raise PublicationUnavailable(f"The P3 renderer must return {kind!r} in both the Figure and its render spec.")
                 if kind == "heatmap" and plot_stats.plate[0].plate:
                     figure.spec.setdefault("title", f"Plate {plot_stats.plate[0].plate}")
                 results = checks.check_figure(rendered, figure, theme)
-                compliance.extend(ComplianceCheck(f"{figure_id} · {rule}", bool(passed), detail) for rule, passed, detail in results)
-                if figure.kind == kind:
-                    figure.kind = _KIND[kind]
+                if not all(isinstance(item, ComplianceCheck) for item in results):
+                    raise PublicationUnavailable("P3 must return canonical figure compliance checks.")
+                compliance.extend(replace(item, rule=f"{figure_id} · {item.rule}") for item in results)
                 figures.append(figure)
                 handles.append(rendered)
         return Publication(figures, compliance, handles)
@@ -112,7 +113,7 @@ class P3Stages:
         narrative = _module("narrative.templates")
         try:
             report = narrative.build_report(design, stats, publication.figures)
-        except (AttributeError, TypeError) as error:
+        except (AttributeError, KeyError, TypeError) as error:
             raise PublicationUnavailable(f"P3 could not write the canonical report: {error}") from error
         if not isinstance(report, Report) or not all((report.methods, report.results, report.captions)):
             raise PublicationUnavailable("The P3 narrative did not return methods, results, and canonical figure captions.")
@@ -138,12 +139,11 @@ class P3Stages:
             raise PublicationUnavailable("P3 needs one rendered figure per unique figure ID before building the bundle.")
         # Isolate receipt mutations until all hashes and paths have been verified.
         figures = [replace(figure, files={}, buffer_sha256="") for figure in publication.figures]
-        checks = [(item.rule, item.passed, item.detail) for item in publication.compliance]
         with _PLOT_LOCK, rc_context():
             try:
                 receipt = builder(
                     directory, list(zip(figures, publication.rendered, strict=True)),
-                    design, stats, report, checks, input_hashes, decisions, themes.get_theme(template), _ROOT,
+                    design, stats, report, publication.compliance, input_hashes, decisions, themes.get_theme(template), _ROOT,
                 )
             except (AttributeError, KeyError, TypeError) as error:
                 raise PublicationUnavailable(f"P3 could not build a bundle from the canonical contracts: {error}") from error

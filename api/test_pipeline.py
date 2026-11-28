@@ -80,6 +80,7 @@ def test_production_runner_completes_transport_with_canonical_stage_boundaries(t
         assert decisions[-1].stage == "bundle"
         return Bundle("", "", "", input_hashes=input_hashes, figure_hashes={"test": "a" * 64})
 
+    monkeypatch.setattr(P2Stages, "combined", lambda self: None)
     monkeypatch.setattr(P2Stages, "infer", infer)
     monkeypatch.setattr(P2Stages, "analyze", analyze)
     monkeypatch.setattr(run.P3Stages, "render", render)
