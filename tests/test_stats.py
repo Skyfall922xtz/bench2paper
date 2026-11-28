@@ -11,7 +11,7 @@ from design.infer import infer_design
 from ingest import ingest_file
 from stats.engine import analyze_ingest
 from stats.fixtures import synthetic_pseudoreplication_fixture
-from stats.selector import bh_adjust, build_plate_payload, pairwise_tests, pseudoreplication_comparison, select_test
+from stats.selector import _eta_ci, _wilcoxon_location_ci, bh_adjust, build_plate_payload, pairwise_tests, pseudoreplication_comparison, select_test
 from stats.report import format_pvalue_line
 from stats.selftest import main as selftest_main, run_self_tests, self_test_badge
 
@@ -275,7 +275,7 @@ def test_selector_uses_anova_and_tukey_with_bh_for_three_groups() -> None:
     assert omnibus.statistic == pytest.approx(4.666666666666664)
     assert omnibus.p == pytest.approx(0.03167635202407839)
     assert omnibus.effect_name == "eta_squared"
-    assert omnibus.ci == pytest.approx((0.0, 0.6923225619888274))
+    assert omnibus.ci == pytest.approx((0.0, 0.6428731695458317))
     assert contrasts[0].test == "Tukey HSD"
     assert contrasts[1].statistic == pytest.approx(4.242640687119288)
     assert [item.p for item in contrasts] == pytest.approx([0.59077061, 0.02772192, 0.15457997])
@@ -590,6 +590,43 @@ def test_runtime_self_test_matrix_is_deterministic() -> None:
 def test_self_test_cli_prints_computed_count(capsys: pytest.CaptureFixture[str]) -> None:
     assert selftest_main() == 0
     assert capsys.readouterr().out.strip() == self_test_badge(run_self_tests())
+
+
+@pytest.mark.parametrize(
+    ("differences", "expected_hl", "expected_ci"),
+    [
+        ([1, 1, 1, 1, 1, 1, 1, 5], 1.0, (1.0, 5.0)),
+        ([2, 2, 2], 2.0, (2.0, 2.0)),
+        ([-1, 0, 0, 0, 0, 0, 0, 9], 0.0, (-1.0, 9.0)),
+    ],
+)
+def test_wilcoxon_hl_interval_is_ordered_for_ties_and_outliers(
+    differences: list[float], expected_hl: float, expected_ci: tuple[float, float]
+) -> None:
+    values = np.asarray(differences, dtype=float)
+    walsh = np.add.outer(values, values)[np.triu_indices(len(values))] / 2
+
+    lower, upper = _wilcoxon_location_ci(values)
+
+    assert float(np.median(walsh)) == pytest.approx(expected_hl)
+    assert (lower, upper) == pytest.approx(expected_ci)
+    assert lower <= expected_hl <= upper
+
+
+def test_noncentral_f_effect_intervals_use_estimand_specific_scales() -> None:
+    ordinary = _eta_ci(4.666666666666664, 2, 12, 15)
+    partial = _eta_ci(2160.0, 1, 12, 12)
+
+    assert ordinary == pytest.approx((0.0, 0.6428731695458317))
+    assert partial == pytest.approx((0.9849647473905031, 0.997159708735965))
+
+
+def test_zero_factor_scope_trace_returns_targeted_unsupported_design_error() -> None:
+    path = Path(__file__).resolve().parents[1] / "data" / "scope_trace.csv"
+    ingest = ingest_file(path)
+
+    with pytest.raises(ValueError, match="zero-factor time-series trace"):
+        analyze_ingest(ingest, signal="Vm [mV]")
 
 
 def test_wilcoxon_reports_rank_sum_and_hodges_lehmann_ci() -> None:
