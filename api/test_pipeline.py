@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from contracts import (
-    ComplianceCheck, Decision, Design, Figure, Replication, Report, Stats, from_dict, to_dict,
+    Bundle, ComplianceCheck, Decision, Design, Figure, JobResult, Replication, Report, Stats, from_dict, to_dict,
 )
 from demo.fixtures import DATA_DIR, DEMO_NAMES, ensure_fixtures
 from pipeline import run
@@ -29,6 +29,8 @@ def test_canonical_demo_fixtures_and_tier_three_adapter(tmp_path):
     assert len({row["Target"] for row in ct.records}) == 2
     assert unknown.adapter_id.startswith("synth_")
     assert unknown.row_count == 36
+    assert unknown.adapter_validation and "header_row:" in unknown.adapter_validation.yaml
+    assert unknown.adapter_validation.checks and all(check.passed for check in unknown.adapter_validation.checks)
     assert any("validated" in entry.why for entry in unknown.decisions)
     assert all(Path(dataset.path).name == dataset.path for dataset in (plate, ct, unknown))
 
@@ -37,9 +39,10 @@ def test_missing_p2_fails_at_design_after_real_ingest(tmp_path, monkeypatch):
     monkeypatch.setenv("BENCH2PAPER_P2_DESIGN", "_absent_p2_design:infer_design")
     trace = []
     with pytest.raises(P2Unavailable, match="implementation is absent"):
-        run.run_pipeline([DATA_DIR / "plate_run_07.xlsx"], {}, "nature", tmp_path, lambda *event: trace.append(event))
+        run.run_pipeline([DATA_DIR / "unknown_a.txt"], {}, "nature", tmp_path, lambda *event: trace.append(event))
     assert [event[0] for event in trace if event[1] == "complete"] == ["ingest", "schema"]
     assert trace[-1][:2] == ("design", "running")
+    assert any(event[0] == "schema" and event[1] == "running" and "Held-out" in event[2] for event in trace)
     assert not list(tmp_path.iterdir())
 
 
@@ -73,10 +76,15 @@ def test_production_runner_completes_transport_with_canonical_stage_boundaries(t
     def write_report(self, design, stats, publication):
         return Report("methods", "results", ["caption"], publication.compliance)
 
+    def build_bundle(self, design, stats, publication, report, input_hashes, decisions, template, output, segment):
+        assert decisions[-1].stage == "bundle"
+        return Bundle("", "", "", input_hashes=input_hashes, figure_hashes={"test": "a" * 64})
+
     monkeypatch.setattr(P2Stages, "infer", infer)
     monkeypatch.setattr(P2Stages, "analyze", analyze)
     monkeypatch.setattr(run.P3Stages, "render", render)
     monkeypatch.setattr(run.P3Stages, "write_report", write_report)
+    monkeypatch.setattr(run.P3Stages, "build_bundle", build_bundle, raising=False)
     settings = Settings(tmp_path)
     with TestClient(create_app(settings)) as client:
         inputs = [("files", (name, (DATA_DIR / name).read_bytes())) for name in DEMO_NAMES]
@@ -97,15 +105,15 @@ def test_production_runner_completes_transport_with_canonical_stage_boundaries(t
         assert [event["stage"] for event in live["events"] if event["status"] == "complete"] == [
             "ingest", "schema", "design", "stats", "figure", "paper", "bundle",
         ]
-        from contracts import JobResult
-
         round_trip = from_dict(JobResult, live["result"])
         assert to_dict(round_trip) == live["result"]
         dataset = live["result"]["datasets"][0]
         prefix = f"/artifacts/{live['job_id']}/"
         archive_response = client.get(prefix + dataset["bundle"]["archive"])
         assert archive_response.status_code == 200
-        assert client.get(prefix + dataset["bundle"]["manifest_path"]).json()["stats"]["n_used"] == 6
+        manifest = client.get(prefix + dataset["bundle"]["manifest_path"]).json()
+        assert manifest["stats"]["n_used"] == 6
+        assert manifest["publication_pixel_hashes"] == {"test": "a" * 64}
         document = tmp_path / "test.zip"
         document.write_bytes(archive_response.content)
         with ZipFile(document) as archive:

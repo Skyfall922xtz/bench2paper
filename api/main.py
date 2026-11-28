@@ -39,7 +39,7 @@ RESERVED_STEMS = {
 class Settings:
     data_dir: Path
     runner: str = "pipeline.run:run_pipeline"
-    revision: str = "2"
+    revision: str = "3"
     demo_mode: bool = False
 
     @classmethod
@@ -47,7 +47,7 @@ class Settings:
         return cls(
             Path(os.environ.get("BENCH2PAPER_DATA_DIR", ".bench2paper")),
             os.environ.get("BENCH2PAPER_RUNNER") or "pipeline.run:run_pipeline",
-            os.environ.get("BENCH2PAPER_RUNNER_REVISION") or "2",
+            os.environ.get("BENCH2PAPER_RUNNER_REVISION") or "3",
             os.environ.get("DEMO_MODE") == "1",
         )
 
@@ -136,7 +136,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         revision = f"{settings.runner}@{settings.revision}"
         if settings.runner == "pipeline.run:run_pipeline":
             p2 = P2Stages.from_env()
-            revision = f"{revision}:{p2.design_reference}:{p2.stats_reference}"
+            synthesis = "llm" if os.environ.get("BENCH2PAPER_ENABLE_SYNTH_LLM") == "1" else "structural"
+            revision = f"{revision}:{p2.design_reference}:{p2.stats_reference}:{synthesis}"
         application.state.jobs = JobQueue(Cache(cache_dir), settings.runner, revision, settings.demo_mode)
         try:
             yield

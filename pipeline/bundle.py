@@ -97,14 +97,14 @@ def _archive_source(archive: ZipFile, synthesized: bool) -> None:
 
 def write_bundle(
     source: Path, ingest: Ingest, design: Design, stats: Stats, figures: list[Figure], report: Report,
-    config: dict, template: str, decisions: list[Decision], output: Path, segment: str,
+    config: dict, template: str, decisions: list[Decision], output: Path, segment: str, publication: Bundle,
 ) -> Bundle:
     versions = _requirements()
     with source.open("rb") as handle:
         checksum = file_digest(handle, "sha256").hexdigest()
     if checksum != ingest.sha256:
         raise ValueError("The input checksum changed after ingestion.")
-    hashes = {figure.id: figure.buffer_sha256 for figure in figures}
+    hashes = publication.figure_hashes
     stages = P2Stages.from_env()
     payload = {
         "schema_version": 2,
@@ -118,10 +118,12 @@ def write_bundle(
             "BENCH2PAPER_P2_STATS": stages.stats_reference,
         },
         "raw_metadata": ingest.raw_metadata,
+        "adapter_validation": to_dict(ingest.adapter_validation),
         "columns": to_dict(ingest.columns),
         "design": to_dict(design),
         "stats": to_dict(stats),
         "figures": to_dict(figures),
+        "publication_pixel_hashes": hashes,
         "report": to_dict(report),
         "decisions": to_dict(decisions),
     }
@@ -137,8 +139,8 @@ def write_bundle(
         }
         for name, value in texts.items():
             archive.writestr(_zip_entry(name), value)
-        if "_validated_adapter_yaml" in ingest.raw_metadata:
-            archive.writestr(_zip_entry("validated-adapter.yaml"), ingest.raw_metadata["_validated_adapter_yaml"])
+        if ingest.adapter_validation is not None:
+            archive.writestr(_zip_entry("validated-adapter.yaml"), ingest.adapter_validation.yaml)
         _archive_file(archive, f"input/{source.name}", source)
         for figure in figures:
             for relative in figure.files.values():

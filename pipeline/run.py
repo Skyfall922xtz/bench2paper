@@ -11,7 +11,9 @@ from pathlib import Path
 from time import perf_counter
 from zipfile import BadZipFile, ZipFile
 
-from contracts import Decision, DatasetResult, Emit, JobResult, Stage, TEMPLATES, from_dict
+from contracts import (
+    AdapterValidation, ComplianceCheck, DatasetResult, Decision, Emit, JobResult, Stage, TEMPLATES, from_dict,
+)
 from ingest import file_sha256, ingest_file
 from ingest.errors import IngestError
 from ingest.registry import default_registry
@@ -61,6 +63,8 @@ def _demo_adapter(training: list[Path], holdout: Path) -> dict:
         return {
             "adapter_id": spec["adapter"],
             "spec": spec,
+            "source": "archive",
+            "validation": {"passed": report.passed, "confidence": report.confidence, "checks": report.checks},
             "decisions": [{
                 "stage": "ingest", "what": "Restored archived ingestion adapter",
                 "why": "The archived recipe passed held-out validation again", "confidence": report.confidence,
@@ -104,7 +108,11 @@ def _read_source(path: Path):
         if synthesis is not None:
             if ingested.adapter_id != synthesis["adapter_id"]:
                 raise ValueError("P1 validated a demo adapter that did not recognize the canonical demo upload.")
-            ingested.raw_metadata["_validated_adapter_yaml"] = dump_yaml(synthesis["spec"])
+            validation = synthesis["validation"]
+            ingested.adapter_validation = AdapterValidation(
+                synthesis["adapter_id"], synthesis["source"], validation["confidence"],
+                dump_yaml(synthesis["spec"]), [ComplianceCheck(*check) for check in validation["checks"]],
+            )
             ingested.decisions = [
                 *[from_dict(Decision, entry) for entry in synthesis["decisions"]], *ingested.decisions,
             ]
@@ -153,6 +161,12 @@ def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Pa
     with executing("schema"):
         for data in ingested:
             record([entry for entry in data.decisions if entry.stage == "schema"], "schema")
+            if data.adapter_validation is not None:
+                record([
+                    Decision("schema", f"Held-out {item.rule}: {'pass' if item.passed else 'review'}",
+                             item.detail, data.adapter_validation.confidence)
+                    for item in data.adapter_validation.checks
+                ], "schema")
             if not data.columns or not data.records:
                 raise ValueError(f"{data.path}: P1 did not return a populated schema and data.")
             if data.adapter_id == "generic_v1":
@@ -195,7 +209,14 @@ def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Pa
         for path, data, design, stats, published, report, segment, receipt in zip(
             inputs, ingested, designs, statistics, publications, reports, segments, receipts, strict=True,
         ):
-            bundle = write_bundle(path, data, design, stats, published.figures, report, config, template, full_log, output_dir, segment)
+            publication_receipt = publication_engine.build_bundle(
+                design, stats, published, report, {data.path: data.sha256},
+                full_log, template, output_dir / segment, segment,
+            )
+            bundle = write_bundle(
+                path, data, design, stats, published.figures, report, config, template,
+                full_log, output_dir, segment, publication_receipt,
+            )
             record([receipt], "bundle")
             datasets.append(DatasetResult(
                 data.path, data.row_count, data.records[:20], data.columns, design,

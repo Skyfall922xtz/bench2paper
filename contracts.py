@@ -74,6 +74,15 @@ class Column:
 
 
 @dataclass(slots=True)
+class AdapterValidation:
+    adapter_id: str
+    proposal_source: str
+    confidence: float
+    yaml: str
+    checks: list[ComplianceCheck]
+
+
+@dataclass(slots=True)
 class Ingest:
     """Result of parsing one instrument file. Tabular data is serializable records."""
 
@@ -86,6 +95,7 @@ class Ingest:
     columns: list[Column]
     records: list[dict[str, Cell]]
     decisions: list[Decision] = field(default_factory=list)
+    adapter_validation: AdapterValidation | None = None
 
     @property
     def row_count(self) -> int:
@@ -355,7 +365,7 @@ def to_json(obj: Any, *, indent: int | None = 2) -> str:
 
 
 _REGISTRY: dict[str, type] = {
-    "Decision": Decision, "Column": Column, "Ingest": Ingest, "Replication": Replication,
+    "Decision": Decision, "Column": Column, "Ingest": Ingest, "AdapterValidation": AdapterValidation, "Replication": Replication,
     "Design": Design, "Comparison": Comparison, "GroupSummary": GroupSummary, "Timepoint": Timepoint,
     "PlateWell": PlateWell, "DosePoint": DosePoint, "FourPL": FourPL, "Stats": Stats, "SelfTests": SelfTests,
     "ComplianceCheck": ComplianceCheck, "Figure": Figure, "Report": Report, "Bundle": Bundle,
@@ -401,7 +411,7 @@ def from_dict(cls: type, data: dict[str, Any]) -> Any:
 
 __all__ = [
     "Stage", "Status", "Role", "Container", "TestFamily", "ChartKind", "Template", "Cell",
-    "STAGES", "TEMPLATES", "Decision", "Column", "Ingest", "Replication", "Design", "Comparison",
+    "STAGES", "TEMPLATES", "Decision", "Column", "Ingest", "AdapterValidation", "Replication", "Design", "Comparison",
     "GroupSummary", "Timepoint", "PlateWell", "DosePoint", "FourPL", "Stats", "SelfTests", "ComplianceCheck",
     "Figure", "Report", "Bundle", "DatasetResult", "JobResult", "JobEvent", "Emit", "Runner",
     "to_dict", "to_json", "from_dict",

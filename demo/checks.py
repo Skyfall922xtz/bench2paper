@@ -91,6 +91,12 @@ def validate_result(client: TestClient, snapshot: dict, paths: list[Path], *, re
         require(report["methods"].strip() and report["results"].strip() and all(report["captions"]),
                 f"{name}: paper has empty sections.")
         require(report["captions"] and report["compliance"], f"{name}: captions or compliance checks are empty.")
+        failed_checks = [item["rule"] for item in report["compliance"] if not item["passed"]]
+        require(not failed_checks, f"{name}: journal preset checks failed: {failed_checks}.")
+        if path.name == "unknown_a.txt":
+            receipt = dataset["ingest"]["adapter_validation"]
+            require(receipt and receipt["yaml"] and receipt["checks"], f"{name}: missing held-out adapter receipt.")
+            require(all(check["passed"] for check in receipt["checks"]), f"{name}: held-out validation failed.")
         figures = dataset["figures"] or [dataset["figure"]]
         prefix = f"/artifacts/{snapshot['job_id']}/"
 
