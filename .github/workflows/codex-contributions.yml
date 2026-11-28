@@ -26,3 +26,12 @@ jobs:
       - run: uv sync --locked --python 3.12
       - run: npm --prefix web ci
       - run: make test PYTHON=3.12
+      - name: Prewarm the offline demo
+        run: make prewarm PYTHON=3.12
+      - name: Install Chromium for the presentation rehearsal
+        working-directory: web
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/playwright
+        run: npm exec --offline -- playwright install --with-deps --no-shell chromium
+      - name: Verify the offline demo and downloads
+        run: make demo-verify PYTHON=3.12

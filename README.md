@@ -40,7 +40,7 @@ make demo-verify
 DEMO_MODE=1 make dev
 ```
 
-Run `make demo-verify` on the presentation machine before opening the dashboard. It checks all 21 cached runs, the published artifacts, and the offline browser flow without rebuilding the cache. Open the local Vite URL and choose **Load example files**, then **Run analysis**. The plate data shows the change in statistical significance, and the unknown export shows the held-out adapter validation. Use the header selector to switch between English and 简体中文. Prewarmed replays must complete within two seconds. Python wheels, browser binaries, and exact rendered pixels depend on the platform.
+Run `make demo-verify` on the presentation machine before opening the dashboard. It checks all 21 cached runs, the published artifacts, and the offline browser flow without rebuilding the cache. Open the local Vite URL and choose **Load example files**, then **Run analysis**. The plate data shows the change in statistical significance, and the unknown export shows the held-out adapter validation. Use the header selector to switch between English and 简体中文. Prewarmed replays must complete within two seconds. Use the Ubuntu environment covered by the contribution check for the presentation. Python wheels, browser binaries, and exact rendered pixels depend on the platform. On the macOS environment tested, the upstream statistics self-test gate rejects nine golden p-value comparisons and prevents fresh prewarming.
 
 ## API
 
