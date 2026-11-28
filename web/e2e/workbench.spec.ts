@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ context }) => {
@@ -235,4 +237,94 @@ test('localizes invalid inputs and generic server errors without losing the queu
   await expect(page.getByRole('list', { name: '已选文件' }).getByRole('listitem')).toHaveCount(3);
   await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
   await expect(alert).toContainText('The server could not complete the request (HTTP 503).');
+});
+
+test('explains an ambiguous CSV column and clears the notice when the file is replaced', async ({ page }) => {
+  await page.goto('/');
+  const input = page.locator('input[type=file]');
+  await input.setInputFiles({
+    name: 'behavior_dataset.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Sample,Pattern description\nA,one\nB,two\nC,three\nD,four\n'),
+  });
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  const alert = page.getByRole('alert');
+  await expect(alert.getByRole('heading', { name: 'Check the column headers' })).toBeVisible();
+  await expect(alert).toContainText('Pattern description');
+  await expect(alert).toContainText('behavior_dataset.csv');
+  await expect(alert).toContainText('Save the corrected file and upload it again.');
+  await expect(page.getByText('Needs clarification', { exact: true })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+  await expect(alert.getByRole('heading', { name: '请检查列名' })).toBeVisible();
+  await input.setInputFiles({
+    name: 'behavior_dataset.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Sample,Signal [mV]\nA,1\nB,2\nC,3\nD,4\n'),
+  });
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByRole('list', { name: '已选文件' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '运行分析' })).toBeEnabled();
+});
+
+
+test('uploads CSV, TSV, TXT and XLSX through the file picker and downloads each bundle', async ({ page }) => {
+  const dataDir = new URL('../../data/', import.meta.url);
+  const canonicalNames = ['qpcr_ct.csv', 'unknown_a.txt', 'plate_run_07.xlsx'];
+  const doseExport = await readFile(new URL('unknown_a.txt', dataDir), 'utf8');
+  const doseRows = doseExport.split(/\r?\n/)
+    .filter(line => line.trim() && !line.startsWith('#'))
+    .slice(1)
+    .map(line => line.trim().split(/\s+/).join('\t'));
+  const tsv = ['Well\tDose [uM]\tSignal [AU]', ...doseRows, ''].join('\n');
+  const files = await Promise.all(
+    canonicalNames.map(async name => ({
+      name,
+      mimeType: name.endsWith('.xlsx') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        : name.endsWith('.csv') ? 'text/csv' : 'text/plain',
+      buffer: await readFile(fileURLToPath(new URL(name, dataDir))),
+    })),
+  );
+
+  await page.goto('/');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: 'Browse files' }).click(),
+  ]);
+  await chooser.setFiles([...files, { name: 'dose_export.tsv', mimeType: 'text/tab-separated-values', buffer: Buffer.from(tsv) }]);
+
+  const names = [...canonicalNames, 'dose_export.tsv'];
+  const queue = page.getByRole('list', { name: 'Selected files' });
+  await expect(queue.getByRole('listitem')).toHaveCount(names.length);
+  for (const name of names) await expect(queue.getByText(name, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await expect(page.getByText('Live analysis', { exact: true })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7');
+
+  const dataset = page.getByRole('combobox', { name: 'Result dataset' });
+  await expect(dataset.locator('option')).toHaveCount(names.length);
+  for (const name of names) {
+    await dataset.selectOption(name);
+    await page.getByRole('tab', { name: 'Data' }).click();
+    await expect(page.getByRole('table', { name: 'Data preview' }).getByRole('row')).toHaveCount(21);
+    if (name === 'dose_export.tsv') {
+      await page.getByText('Source and instrument metadata', { exact: true }).click();
+      await expect(page.getByRole('tabpanel').getByText('tsv', { exact: true })).toBeVisible();
+      await page.getByRole('tab', { name: 'Stats' }).click();
+      await expect(page.getByRole('heading', { name: 'Four-parameter logistic fit' })).toBeVisible();
+    }
+
+    await page.getByRole('tab', { name: 'Paper' }).click();
+    const image = page.getByRole('tabpanel').getByRole('img');
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+
+    await page.getByRole('tab', { name: 'Bundle' }).click();
+    const [archive] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('link', { name: 'Reproducibility bundle' }).click(),
+    ]);
+    expect(archive.suggestedFilename()).toMatch(/\.zip$/);
+    expect(await archive.failure()).toBeNull();
+  }
 });

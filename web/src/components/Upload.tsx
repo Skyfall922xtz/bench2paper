@@ -1,9 +1,9 @@
-import { ArrowRight, ChevronDown, FileSpreadsheet, LoaderCircle, UploadCloud, X } from "lucide-react";
+import { ArrowRight, ChevronDown, CircleAlert, FileSpreadsheet, LoaderCircle, UploadCloud, X } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 
 import { useLanguage } from "../language";
 import { templates } from "../model";
-import type { Template } from "../model";
+import type { SchemaClarification, Template } from "../model";
 
 const maxFiles = 8;
 const maxFileSize = 32 * 1024 * 1024;
@@ -32,6 +32,7 @@ interface UploadProps {
   template: Template;
   pending: boolean;
   loadingDemo: boolean;
+  clarification?: SchemaClarification;
   onFiles: (files: File[]) => void;
   onError: (error: UploadProblem[] | null) => void;
   onTemplate: (template: Template) => void;
@@ -39,7 +40,7 @@ interface UploadProps {
   onLoadDemo: () => void;
 }
 
-export function Upload({ files, template, pending, loadingDemo, onFiles, onError, onTemplate, onRun, onLoadDemo }: UploadProps) {
+export function Upload({ files, template, pending, loadingDemo, clarification, onFiles, onError, onTemplate, onRun, onLoadDemo }: UploadProps) {
   const { t } = useLanguage();
   const locked = pending || loadingDemo;
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
@@ -101,6 +102,19 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
         </div>
         <button className="button button-neutral" type="button" onClick={open} disabled={locked}>{t("Browse files")}</button>
       </div>
+
+      {clarification ? (
+        <div className="schema-notice" role="alert">
+          <CircleAlert size={17} aria-hidden="true" />
+          <div>
+            <h3>{t("Check the column headers")}</h3>
+            <p>{t("The role or unit for column {column} in {file} needs clarification.", {
+              column: clarification.column, file: clarification.file,
+            })}</p>
+            <p>{t("Check that the file has a header row with descriptive names and units for measurement columns. Save the corrected file and upload it again.")}</p>
+          </div>
+        </div>
+      ) : null}
 
       {files.length ? (
         <ul className="file-list" aria-label={t("Selected files")}>

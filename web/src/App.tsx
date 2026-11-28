@@ -100,7 +100,10 @@ export function App() {
     run(submittedFiles.current, nextTemplate);
   }
 
-  const visibleError = uploadError ?? (dismissedJobError ? null : error);
+  const issue = job?.issue;
+  const clarification = issue && files.some(file => file.name.normalize("NFC") === issue.file && submittedFiles.current.includes(file))
+    ? issue : undefined;
+  const visibleError = uploadError ?? (dismissedJobError || issue ? null : error);
   const datasets = job?.result?.datasets ?? [];
 
   return (
@@ -139,6 +142,7 @@ export function App() {
             template={template}
             pending={pending}
             loadingDemo={loadingDemo}
+            clarification={clarification}
             onFiles={setFiles}
             onError={setUploadError}
             onTemplate={setTemplate}

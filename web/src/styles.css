@@ -549,6 +549,23 @@ button:disabled, select:disabled { cursor: not-allowed; }
 .decision-content ul { padding-inline-start: 15px; list-style: disc; }
 
 
+.schema-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid #96794688;
+  border-radius: 7px;
+  background: #43351e55;
+  color: var(--color-caution);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.schema-notice > svg { flex: none; margin-top: 2px; }
+.schema-notice h3 { font-weight: 650; }
+.schema-notice p { margin-top: 3px; color: var(--color-ink); }
+
 .error-toast {
   @apply fixed z-20 flex items-start gap-2.5;
   inset: auto 16px 16px auto;

@@ -21,6 +21,7 @@ from ingest.validator import validate_spec
 from ingest.yaml_adapter import YamlAdapter, dump_yaml, spec_from_yaml
 
 from .bundle import write_bundle
+from .errors import SchemaClarificationRequired
 from .p2_boundary import P2Stages
 from .publication import P3Stages
 
@@ -205,6 +206,10 @@ def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Pa
             if data.adapter_id == "generic_v1":
                 question = next((entry.what[5:] for entry in data.decisions if entry.what.startswith("ask: ")), None)
                 if question:
+                    column = next((item.name for item in data.columns
+                                   if question == f"confirm role/unit of column {item.name!r}"), None)
+                    if column is not None:
+                        raise SchemaClarificationRequired(data.path, column)
                     raise ValueError(f"{data.path}: {question}.")
 
     with executing("design"):

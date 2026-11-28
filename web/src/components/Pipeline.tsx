@@ -16,6 +16,7 @@ export function Pipeline({ job, pending, reconnecting }: PipelineProps) {
   const latest = latestStageEvents(job?.events ?? []);
   const completed = stages.filter(({ id }) => latest.get(id)?.status === "complete").length;
   const jobState = job?.status === "complete" ? "Complete" :
+    job?.issue ? "Needs clarification" :
     job?.status === "failed" ? "Stopped" :
     reconnecting ? "Reconnecting" :
     pending ? "In progress" : "Ready";
