@@ -24,7 +24,17 @@ from pathlib import Path
 
 from matplotlib.figure import Figure as MplFigure
 
-from contracts import Bundle, Decision, Design, Figure, Report, Stats, to_dict, to_json
+from contracts import (
+    Bundle,
+    ComplianceCheck,
+    Decision,
+    Design,
+    Figure,
+    Report,
+    Stats,
+    to_dict,
+    to_json,
+)
 from viz.export import buffer_hash, export_figure
 from viz.renderers import rerender_from_spec
 from viz.themes import Theme
@@ -105,7 +115,7 @@ def build_bundle(
     design: Design,
     stats: Stats,
     report: Report,
-    compliance: list[tuple[str, bool, str]],
+    compliance: list[ComplianceCheck],
     input_hashes: dict[str, str],
     decisions: list[Decision],
     theme: Theme,
@@ -138,7 +148,7 @@ def build_bundle(
         "design": to_dict(design),
         "stats": to_dict(stats),
         "report": to_dict(report),
-        "compliance": [{"rule": r, "passed": bool(p), "detail": d} for r, p, d in compliance],
+        "compliance": [to_dict(r) for r in compliance],
         "input_hashes": input_hashes,
         "decision_log": [to_dict(d) for d in decisions],
     }
@@ -150,7 +160,7 @@ def build_bundle(
     (out_dir / "decision_log.json").write_text(to_json(decisions), encoding="utf-8")
 
     return Bundle(
-        dir=str(out_dir),
+        archive=str(out_dir),
         reproduce_py=str(out_dir / "reproduce.py"),
         requirements=str(out_dir / "requirements.txt"),
         input_hashes=input_hashes,

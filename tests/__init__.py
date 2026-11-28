@@ -1,1 +1,1 @@
-"""P3 test suite."""
+"""Tests package."""

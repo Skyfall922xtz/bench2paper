@@ -1,7 +1,7 @@
-"""Journal compliance checker.
+"""Journal compliance checker (P3 ``qc/compliance.py``).
 
-Inspects matplotlib *artists*, never pixels.  Emits
-``list[tuple[rule, passed, detail]]`` covering:
+Inspects matplotlib *artists*, never pixels.  Emits canonical
+``ComplianceCheck(rule, passed, detail)`` objects covering:
 
   * minimum font size (pt)
   * axis units present
@@ -11,7 +11,7 @@ Inspects matplotlib *artists*, never pixels.  Emits
   * chartjunk rules (no top/right spines, no grid)
   * colorblind simulation (Machado et al. 2009 matrices on linear RGB)
 
-P2 owns ``qc/metrics.py``; this module is P3's ``qc/compliance.py``.
+P2 owns ``qc/metrics.py``; this module is P3's.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from matplotlib.figure import Figure as MplFigure
 from matplotlib.patches import Patch
 from matplotlib.text import Text
 
-from contracts import Figure
+from contracts import ComplianceCheck, Figure
 from viz.themes import Theme
 
 # Machado, Oliveira & Fernandes (2009) dichromacy matrices, severity 1.0,
@@ -49,9 +49,9 @@ MACHADO = {
     ]),
 }
 
-_CVD_MIN_DISTANCE = 0.10  # min pairwise sRGB distance after simulation
+_CVD_MIN_DISTANCE = 0.10
 _ERROR_TOKENS = ("sem", "ci", "iqr", "whisker", "sd", "confidence", "error")
-_NEEDS_ERROR = {"timecourse", "groups", "dose_response"}
+_NEEDS_ERROR = {"line", "box", "4pl"}
 
 
 # --------------------------------------------------------------------------- #
@@ -101,23 +101,22 @@ def _error_present(fig: MplFigure, kind: str) -> bool:
     if kind not in _NEEDS_ERROR:
         return True
     for ax in fig.axes:
-        if kind == "timecourse" and any(isinstance(c, PolyCollection) for c in ax.collections):
+        if kind == "line" and any(isinstance(c, PolyCollection) for c in ax.collections):
             return True
-        if kind == "dose_response" and (
+        if kind == "4pl" and (
             any(isinstance(c, ErrorbarContainer) for c in ax.containers)
             or any(isinstance(c, PolyCollection) for c in ax.collections)
         ):
             return True
-        if kind == "groups" and any(isinstance(p, Patch) for p in ax.patches) and ax.lines:
+        if kind == "box" and any(isinstance(p, Patch) for p in ax.patches) and ax.lines:
             return True
     return False
 
 
 def _series_colors(fig: MplFigure, figure: Figure) -> list[str]:
-    """Categorical colors actually used for data series (for CVD simulation)."""
-    k = {"timecourse": len(figure.spec["data"].get("series", [])),
-         "groups": len(figure.spec["data"].get("groups", [])),
-         "dose_response": 2}.get(figure.kind, 0)
+    k = {"line": len(figure.spec["data"].get("series", [])),
+         "box": len(figure.spec["data"].get("groups", [])),
+         "4pl": 2}.get(figure.kind, 0)
     if k:
         return list(figure.spec.get("palette", []))[:k]
     return []
@@ -126,20 +125,19 @@ def _series_colors(fig: MplFigure, figure: Figure) -> list[str]:
 # --------------------------------------------------------------------------- #
 # main entry point
 # --------------------------------------------------------------------------- #
-def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[tuple[str, bool, str]]:
-    results: list[tuple[str, bool, str]] = []
+def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[ComplianceCheck]:
+    results: list[ComplianceCheck] = []
     spec = figure.spec
-    caption = figure.caption or ""
-    cap_low = caption.lower()
+    cap_low = (figure.caption or "").lower()
+
+    def add(rule: str, passed: bool, detail: str):
+        results.append(ComplianceCheck(rule=rule, passed=bool(passed), detail=detail))
 
     # 1. minimum font size
-    texts = _all_text(fig)
-    sizes = [float(t.get_fontsize()) for t in texts]
+    sizes = [float(t.get_fontsize()) for t in _all_text(fig)]
     min_pt = min(sizes) if sizes else theme.base_pt
-    results.append((
-        "min_font_pt", min_pt >= theme.min_font_pt - 1e-6,
-        f"smallest text {min_pt:.2f}pt (limit {theme.min_font_pt:.1f}pt)",
-    ))
+    add("min_font_pt", min_pt >= theme.min_font_pt - 1e-6,
+        f"smallest text {min_pt:.2f}pt (limit {theme.min_font_pt:.1f}pt)")
 
     # 2. axis units present (where the design declares a unit)
     units = spec.get("units", {})
@@ -154,69 +152,58 @@ def check_figure(fig: MplFigure, figure: Figure, theme: Theme) -> list[tuple[str
         elif figure.kind != "heatmap" and axis == "y":
             unit_ok &= bool(label_txt.strip())
             unit_detail.append(f"{axis}:'{label_txt}'")
-    results.append(("axis_units", bool(unit_ok), "; ".join(unit_detail) or "no units required"))
+    add("axis_units", unit_ok, "; ".join(unit_detail) or "no units required")
 
     # 3. error bars present and defined in caption
     if figure.kind in _NEEDS_ERROR:
         present = _error_present(fig, figure.kind)
         defined = any(tok in cap_low for tok in _ERROR_TOKENS)
-        results.append((
-            "error_bars", present and defined,
-            f"artists_present={present}, caption_defines_error={defined}",
-        ))
+        add("error_bars", present and defined,
+            f"artists_present={present}, caption_defines_error={defined}")
     else:
-        results.append(("error_bars", True, "n/a (heatmap shows z-scores)"))
+        add("error_bars", True, "n/a (heatmap shows z-scores)")
 
     # 4. n and replicate type stated
     n_ok = bool(re.search(r"n\s*=\s*\d+", cap_low))
     rep_ok = any(w in cap_low for w in ("biological", "technical", "replicate"))
-    results.append((
-        "n_and_replicate", n_ok and rep_ok,
-        f"n_stated={n_ok}, replicate_type_stated={rep_ok}",
-    ))
+    add("n_and_replicate", n_ok and rep_ok,
+        f"n_stated={n_ok}, replicate_type_stated={rep_ok}")
 
     # 5. figure width in mm
     target = theme.width_mm(spec.get("span", "single"))
     actual = float(fig.get_size_inches()[0] * 25.4)
-    results.append((
-        "width_mm", abs(actual - target) <= 0.5,
-        f"{actual:.1f}mm (target {target:.1f}mm)",
-    ))
+    add("width_mm", abs(actual - target) <= 0.5, f"{actual:.1f}mm (target {target:.1f}mm)")
 
-    # 6. DPI (raster exports must be >= 600)
-    results.append(("dpi", fig.dpi >= 600, f"{fig.dpi:.0f} dpi (limit 600)"))
+    # 6. DPI
+    add("dpi", fig.dpi >= 600, f"{fig.dpi:.0f} dpi (limit 600)")
 
-    # 7. chartjunk: no top/right spines, no grid
+    # 7. chartjunk
     junk_ok, junk_detail = True, []
     for a in fig.axes:
         for side in ("top", "right"):
-            vis = a.spines[side].get_visible()
-            if vis:
+            if a.spines[side].get_visible():
                 junk_ok = False
                 junk_detail.append(f"{side} spine visible")
-        grid_on = any(t.gridline.get_visible() for t in a.xaxis.majorTicks)
-        if grid_on:
+        if any(t.gridline.get_visible() for t in a.xaxis.majorTicks):
             junk_ok = False
             junk_detail.append("grid on")
-    results.append(("chartjunk", junk_ok, "; ".join(junk_detail) or "clean (no spines/grid)"))
+    add("chartjunk", junk_ok, "; ".join(junk_detail) or "clean (no spines/grid)")
 
     # 8. colorblind simulation
     colors = _series_colors(fig, figure)
     if len(colors) >= 2:
         for name, dist, pair in simulate_cvd(colors, figure.kind):
-            results.append((
-                f"colorblind_{name}", dist >= _CVD_MIN_DISTANCE,
-                f"min pairwise distance {dist:.3f} (limit {_CVD_MIN_DISTANCE}), closest {pair}",
-            ))
+            add(f"colorblind_{name}", dist >= _CVD_MIN_DISTANCE,
+                f"min pairwise distance {dist:.3f} (limit {_CVD_MIN_DISTANCE}), closest {pair}")
     else:
-        results.append(("colorblind", True, "single series; no categorical confusion"))
+        add("colorblind", True, "single series; no categorical confusion")
 
     return results
 
 
-def all_passed(results: list[tuple[str, bool, str]]) -> bool:
-    return all(passed for _, passed, _ in results)
+def all_passed(results: list[ComplianceCheck]) -> bool:
+    return all(r.passed for r in results)
 
 
-def to_jsonable(results: list[tuple[str, bool, str]]) -> list[dict]:
-    return [{"rule": r, "passed": bool(p), "detail": d} for r, p, d in results]
+def to_jsonable(results: list[ComplianceCheck]) -> list[dict]:
+    return [{"rule": r.rule, "passed": r.passed, "detail": r.detail} for r in results]

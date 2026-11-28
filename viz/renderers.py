@@ -1,18 +1,19 @@
-"""The four journal renderers.
+"""The four journal renderers (canonical ChartKind: line / box / heatmap / 4pl).
 
 Every renderer:
   * takes a :class:`~viz.themes.Theme` (one code path for all journals),
-  * builds a matplotlib figure,
+  * builds a matplotlib figure via the thread-safe OO API,
   * returns a :class:`~contracts.Figure` whose ``spec`` is rich enough to
     re-render *and* to compliance-check without the original instrument file.
 
-``rerender_from_spec(spec)`` reproduces a figure byte-for-byte (same pixel
-buffer) from its spec alone -- the backbone of the reproducibility bundle.
+``rerender_from_spec(spec)`` reproduces a figure's pixel buffer from its spec
+alone -- the backbone of the reproducibility bundle.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import re
+import threading
 
 import matplotlib as mpl
 import numpy as np
@@ -29,6 +30,10 @@ from viz.themes import (
     theme_rcparams,
 )
 
+# AGENTS.md: thread-safe rendering uses OO Figure + rc_context + a lock.
+_RENDER_LOCK = threading.Lock()
+
+
 # --------------------------------------------------------------------------- #
 # exact-p formatting (Nature house style)
 # --------------------------------------------------------------------------- #
@@ -39,9 +44,15 @@ def format_p(p: float) -> str:
     return f"p={p:.3g}"
 
 
-def _pretty_unit(u: str) -> str:
-    """Render ASCII unit spellings with proper symbols (uM -> µM)."""
+def _pretty_unit(u: str | None) -> str:
+    if not u:
+        return ""
     return {"uM": "µM", "ug": "µg", "uL": "µL"}.get(u, u)
+
+
+def _label(name: str, unit: str | None) -> str:
+    u = _pretty_unit(unit)
+    return f"{name} ({u})" if u else name
 
 
 def _fourpl(x, bottom, top, ec50, hill):
@@ -58,7 +69,7 @@ def _fourpl_grad(x, bottom, top, ec50, hill):
     g_t = 1.0 / den
     g_e = -(top - bottom) * hill * u / (ec50 * den ** 2)
     g_h = -(top - bottom) * u * np.log(ec50 / x) / den ** 2
-    return np.stack([g_b, g_t, g_e, g_h], axis=-1)  # (..., 4)
+    return np.stack([g_b, g_t, g_e, g_h], axis=-1)
 
 
 # --------------------------------------------------------------------------- #
@@ -66,7 +77,6 @@ def _fourpl_grad(x, bottom, top, ec50, hill):
 # --------------------------------------------------------------------------- #
 def add_significance_brackets(ax, pairs: list[dict], y_base: float, y_span: float,
                               theme: Theme) -> None:
-    """Stacked brackets with exact-p labels. ``pairs``: {i, j, p} index pairs."""
     if not pairs:
         return
     tip = y_span * 0.015
@@ -87,7 +97,7 @@ def add_significance_brackets(ax, pairs: list[dict], y_base: float, y_span: floa
 # --------------------------------------------------------------------------- #
 # plot cores (shared by public renderers and rerender_from_spec)
 # --------------------------------------------------------------------------- #
-def _plot_timecourse(ax, data: dict, theme: Theme) -> None:
+def _plot_line(ax, data: dict, theme: Theme) -> None:
     times = np.asarray(data["times"], dtype=float)
     colors = series_colors(theme, len(data["series"]))
     for s, c in zip(data["series"], colors):
@@ -102,7 +112,7 @@ def _plot_timecourse(ax, data: dict, theme: Theme) -> None:
     style_axes(ax, theme)
 
 
-def _plot_groups(ax, data: dict, theme: Theme) -> None:
+def _plot_box(ax, data: dict, theme: Theme) -> None:
     groups = data["groups"]
     k = len(groups)
     pos = np.arange(k)
@@ -120,7 +130,6 @@ def _plot_groups(ax, data: dict, theme: Theme) -> None:
         patch.set_alpha(0.30)
         patch.set_edgecolor(c)
 
-    # deterministic symmetric jitter (no RNG -> identical re-render)
     for i, (vals, c) in enumerate(zip(values, colors)):
         n = len(vals)
         jitter = np.linspace(-0.13, 0.13, n) if n > 1 else np.zeros(1)
@@ -131,6 +140,13 @@ def _plot_groups(ax, data: dict, theme: Theme) -> None:
     ax.set_xticklabels([g["label"] for g in groups])
     ax.set_ylabel(data["labels"]["y"])
     ax.set_xlim(-0.5, k - 0.5)
+
+    # Make pseudo-replication legible: naive (well-level) vs honest (mouse-level).
+    pseudo = data.get("pseudo")
+    if pseudo:
+        ax.text(0.02, 0.98, f"naive {pseudo['naive']} (wells)\nhonest {pseudo['honest']} (mice)",
+                transform=ax.transAxes, va="top", ha="left", fontsize=theme.tick_pt,
+                color="black")
 
     all_vals = np.concatenate(values)
     y_min, y_max = float(all_vals.min()), float(all_vals.max())
@@ -168,7 +184,7 @@ def _plot_heatmap(ax, data: dict, theme: Theme) -> None:
     cbar.outline.set_linewidth(theme.axis_lw)
 
 
-def _plot_dose(ax, data: dict, theme: Theme) -> None:
+def _plot_4pl(ax, data: dict, theme: Theme) -> None:
     pts = data["points"]
     doses = np.asarray([p["dose"] for p in pts], dtype=float)
     means = np.asarray([p["mean"] for p in pts], dtype=float)
@@ -205,12 +221,7 @@ def _plot_dose(ax, data: dict, theme: Theme) -> None:
     style_axes(ax, theme)
 
 
-_PLOTTERS = {
-    "timecourse": _plot_timecourse,
-    "groups": _plot_groups,
-    "heatmap": _plot_heatmap,
-    "dose_response": _plot_dose,
-}
+_PLOTTERS = {"line": _plot_line, "box": _plot_box, "heatmap": _plot_heatmap, "4pl": _plot_4pl}
 
 
 # --------------------------------------------------------------------------- #
@@ -218,8 +229,7 @@ _PLOTTERS = {
 # --------------------------------------------------------------------------- #
 def _figure_from_spec(spec: dict, caption: str) -> tuple[Figure, MplFigure]:
     theme = get_theme(spec["template"])
-    # Scoped rc_context + OO figure: no pyplot, no global rcParams mutation.
-    with mpl.rc_context(theme_rcparams(theme)):
+    with _RENDER_LOCK, mpl.rc_context(theme_rcparams(theme)):
         fig, ax = new_figure(theme, span=spec.get("span", "single"),
                              height_mm=spec.get("height_mm"))
         _PLOTTERS[spec["kind"]](ax, spec["data"], theme)
@@ -241,8 +251,7 @@ def rerender_from_spec(spec: dict) -> tuple[Figure, MplFigure]:
 # --------------------------------------------------------------------------- #
 # public renderers: Stats + Design -> Figure
 # --------------------------------------------------------------------------- #
-def _base_spec(kind: str, figure_id: str, theme: Theme, span: str,
-               height_mm: float, labels: dict, data: dict, **extra) -> dict:
+def _base_spec(kind, figure_id, theme, span, height_mm, labels, data, **extra) -> dict:
     spec = {
         "id": figure_id, "kind": kind, "template": theme.name, "span": span,
         "height_mm": height_mm, "dpi": theme.dpi, "data": data, "labels": labels,
@@ -258,7 +267,7 @@ def _base_spec(kind: str, figure_id: str, theme: Theme, span: str,
 
 
 def render_timecourse(stats: Stats, design: Design, theme: Theme, *,
-                      figure_id: str = "fig1_timecourse", span: str = "single",
+                      figure_id: str = "fig1_line", span: str = "single",
                       caption: str = "") -> tuple[Figure, MplFigure]:
     times = [tp.t for tp in stats.timecourse]
     labels = sorted({g.label for tp in stats.timecourse for g in tp.groups})
@@ -269,43 +278,44 @@ def render_timecourse(stats: Stats, design: Design, theme: Theme, *,
             g = next(g for g in tp.groups if g.label == lab)
             means.append(g.mean)
             sems.append(g.sem)
-        series.append({"label": lab, "means": means, "sems": sems, "n": stats.groups[0].n if stats.groups else 0})
-    xunit = design.time_unit or ""
-    yunit = design.response_unit or ""
-    data = {"times": times, "series": series,
-            "labels": {"x": f"{design.time_factor or 'Time'} ({xunit})".strip(),
-                       "y": f"{design.response} ({yunit})".strip()}}
-    spec = _base_spec("timecourse", figure_id, theme, span, theme.width_mm(span) * 0.72,
+        series.append({"label": lab, "means": means, "sems": sems, "n": stats.n_used})
+    time_base = re.sub(r"\s*\[.*?\]", "", design.time_col or "Time")
+    xlab = _label(time_base, stats.notes.get("time_unit"))
+    ylab = _label(design.response, design.response_unit)
+    data = {"times": times, "series": series, "labels": {"x": xlab, "y": ylab}}
+    spec = _base_spec("line", figure_id, theme, span, theme.width_mm(span) * 0.72,
                       data["labels"], data,
-                      units={"x": xunit, "y": yunit},
-                      n=series[0]["n"] if series else 0,
+                      units={"x": stats.notes.get("time_unit") or "", "y": design.response_unit or ""},
+                      n=stats.n_used,
                       replicate_type=stats.notes.get("replicate_type", "biological"),
                       error="SEM")
     return _figure_from_spec(spec, caption)
 
 
 def render_groups(stats: Stats, design: Design, theme: Theme, *,
-                  figure_id: str = "fig2_groups", span: str = "single",
+                  figure_id: str = "fig2_box", span: str = "single",
                   caption: str = "") -> tuple[Figure, MplFigure]:
     groups = [{"label": g.label, "values": list(g.values), "n": g.n,
                "mean": g.mean, "sem": g.sem} for g in stats.groups]
     idx = {g.label: i for i, g in enumerate(stats.groups)}
     sig = [{"i": idx[c.a], "j": idx[c.b], "p": c.p_adj, "a": c.a, "b": c.b}
            for c in stats.comparisons if c.a in idx and c.b in idx]
-    yunit = design.response_unit or ""
-    data = {"groups": groups, "significance": sig,
-            "labels": {"y": f"{design.response} ({yunit})".strip()}}
-    spec = _base_spec("groups", figure_id, theme, span, theme.width_mm(span) * 0.80,
+    ylab = _label(design.response, design.response_unit)
+    data = {"groups": groups, "significance": sig, "labels": {"y": ylab}}
+    if stats.alt is not None and stats.comparisons:
+        data["pseudo"] = {"naive": format_p(stats.alt.p),
+                          "honest": format_p(stats.comparisons[0].p_adj)}
+    spec = _base_spec("box", figure_id, theme, span, theme.width_mm(span) * 0.80,
                       data["labels"], data,
-                      units={"x": "", "y": yunit},
-                      n=groups[0]["n"] if groups else 0,
+                      units={"x": "", "y": design.response_unit or ""},
+                      n=stats.n_used,
                       replicate_type=stats.notes.get("replicate_type", "biological"),
                       error="SEM", significance=sig)
     return _figure_from_spec(spec, caption)
 
 
 def render_heatmap(stats: Stats, design: Design, theme: Theme, *,
-                   figure_id: str = "fig3_plate", span: str = "single",
+                   figure_id: str = "fig3_heatmap", span: str = "single",
                    caption: str = "") -> tuple[Figure, MplFigure]:
     rows = "ABCDEFGH"
     ncols = max((w.col for w in stats.plate), default=12)
@@ -322,31 +332,30 @@ def render_heatmap(stats: Stats, design: Design, theme: Theme, *,
 
 
 def render_dose(stats: Stats, design: Design, theme: Theme, *,
-                figure_id: str = "fig4_dose", span: str = "single",
+                figure_id: str = "fig4_4pl", span: str = "single",
                 caption: str = "") -> tuple[Figure, MplFigure]:
     fit = stats.dose_fit
     points = [{"dose": p.dose, "mean": p.mean, "sem": p.sem, "n": p.n}
               for p in stats.dose_points]
     unit = stats.dose_unit or "uM"
-    yunit = design.response_unit or ""
     data = {"points": points, "dose_unit": unit,
             "fit": {"bottom": fit.bottom, "top": fit.top, "ec50": fit.ec50,
                     "hill": fit.hill, "cov": [list(r) for r in fit.cov],
                     "ec50_ci": list(fit.ec50_ci)},
-            "labels": {"x": f"Dose ({_pretty_unit(unit)})",
-                       "y": f"{design.response} ({yunit})".strip()}}
-    spec = _base_spec("dose_response", figure_id, theme, span, theme.width_mm(span) * 0.72,
+            "labels": {"x": _label("Dose", unit),
+                       "y": _label(design.response, design.response_unit)}}
+    spec = _base_spec("4pl", figure_id, theme, span, theme.width_mm(span) * 0.72,
                       data["labels"], data,
-                      units={"x": unit, "y": yunit},
-                      n=points[0]["n"] if points else 0,
+                      units={"x": unit, "y": design.response_unit or ""},
+                      n=stats.n_used,
                       replicate_type=stats.notes.get("replicate_type", "biological"),
                       error="SEM + 95% CI")
     return _figure_from_spec(spec, caption)
 
 
 RENDERERS = {
-    "timecourse": render_timecourse,
-    "groups": render_groups,
+    "line": render_timecourse,
+    "box": render_groups,
     "heatmap": render_heatmap,
-    "dose_response": render_dose,
+    "4pl": render_dose,
 }

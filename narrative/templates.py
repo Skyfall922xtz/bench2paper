@@ -6,7 +6,9 @@ frozen contracts.  The same inputs always yield the same prose.
 
 from __future__ import annotations
 
-from contracts import Design, Figure, Report, Stats
+import re
+
+from contracts import ComplianceCheck, Design, Figure, Report, Stats
 from viz.renderers import format_p
 
 
@@ -41,7 +43,7 @@ def _design_sentence(design: Design) -> str:
 
 
 def methods_paragraph(design: Design, stats: Stats) -> str:
-    n = stats.notes.get("n", str(design.replication.n_biological))
+    n = stats.n_used
     rep = stats.notes.get("replicate_type", "biological")
     err = stats.notes.get("error", "SEM")
     posthoc = ""
@@ -77,19 +79,20 @@ def methods_paragraph(design: Design, stats: Stats) -> str:
 
 
 def figure_caption(kind: str, design: Design, stats: Stats, index: int = 1) -> str:
-    n = stats.notes.get("n", str(design.replication.n_biological))
+    n = stats.n_used
     rep = stats.notes.get("replicate_type", "biological")
     resp = design.response
     unit = design.response_unit or ""
     ru = f" ({unit})" if unit else ""
-    if kind == "timecourse":
-        tu = design.time_unit or ""
+    if kind == "line":
+        tu = stats.notes.get("time_unit", "")
+        tname = re.sub(r"\s*\[.*?\]", "", design.time_col or "time")
         return (
-            f"Figure {index}. Time course of {resp}{ru} over {design.time_factor or 'time'}"
+            f"Figure {index}. Time course of {resp}{ru} over {tname}"
             f"{f' ({tu})' if tu else ''}. Data are mean ± SEM (n = {n} {rep} replicates per "
             f"group). {_stat_string(stats)}."
         )
-    if kind == "groups":
+    if kind == "box":
         comp = ""
         if stats.comparisons:
             c = stats.comparisons[0]
@@ -102,10 +105,10 @@ def figure_caption(kind: str, design: Design, stats: Stats, index: int = 1) -> s
     if kind == "heatmap":
         nw = len(stats.plate)
         return (
-            f"Figure {index}. Z-scored {resp} across the 96-well plate (n = {nw} wells, "
-            f"technical replicates). Column 1: negative control; column 12: positive control."
+            f"Figure {index}. Z-scored {resp} across the plate (n = {nw} wells, "
+            f"technical replicates). Standards and blanks are retained for QC."
         )
-    if kind == "dose_response":
+    if kind == "4pl":
         fit = stats.dose_fit
         du = stats.dose_unit or ""
         ci = fit.ec50_ci if fit else (0, 0)
@@ -145,11 +148,13 @@ def results_draft(design: Design, stats: Stats) -> str:
     return " ".join(sentences)
 
 
-def build_report(design: Design, stats: Stats, figures: list[Figure]) -> Report:
+def build_report(design: Design, stats: Stats, figures: list[Figure],
+                 compliance: list[ComplianceCheck] | None = None) -> Report:
     captions = [f.caption for f in figures if f.caption]
     return Report(
         methods=methods_paragraph(design, stats),
         results=results_draft(design, stats),
         captions=captions,
+        compliance=list(compliance or []),
         stats_notes=dict(stats.notes),
     )

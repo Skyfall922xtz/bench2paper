@@ -1,8 +1,12 @@
-"""Figure pipeline orchestration (P3).
+"""Figure pipeline orchestration (P3 figure stage).
 
 ``run_figure`` turns one or more (Design, Stats) sources into the full P3
 deliverable: four-format figures, compliance JSON, methods/results text, and a
 reproducibility bundle whose ``reproduce.py`` verifies pixel-buffer hashes.
+
+This composes only P3-owned layers (viz / narrative / prov / qc).  Full
+ingest->stats orchestration is P4's ``pipeline/run.py``; P3 exposes this figure
+stage for the ``figure`` CLI and for P4's runner to call.
 """
 
 from __future__ import annotations
@@ -12,7 +16,7 @@ from pathlib import Path
 
 from matplotlib.figure import Figure as MplFigure
 
-from contracts import Decision, Design, Figure, Report, Stats, to_dict
+from contracts import ComplianceCheck, Decision, Design, Figure, Report, Stats, to_dict
 from narrative.templates import figure_caption, methods_paragraph, results_draft
 from prov.bundle import build_bundle
 from qc.compliance import all_passed, check_figure, to_jsonable
@@ -20,16 +24,16 @@ from viz import renderers as R
 from viz.export import export_figure, file_sha256
 from viz.themes import Theme
 
-# Render order; a figure is produced only when its data is present.
-_ORDER = ("timecourse", "groups", "heatmap", "dose_response")
+# Canonical ChartKind render order; a figure is produced only when data exists.
+_ORDER = ("line", "box", "heatmap", "4pl")
 
 
 def _has_data(kind: str, stats: Stats) -> bool:
     return {
-        "timecourse": bool(stats.timecourse),
-        "groups": bool(stats.groups),
+        "line": bool(stats.timecourse),
+        "box": bool(stats.groups),
         "heatmap": bool(stats.plate),
-        "dose_response": bool(stats.dose_points and stats.dose_fit),
+        "4pl": bool(stats.dose_points and stats.dose_fit),
     }[kind]
 
 
@@ -67,21 +71,19 @@ def run_figure(
         figures.extend(rendered)
         idx += len(rendered)
 
-    # export + compliance
-    compliance: list[tuple[str, bool, str]] = []
+    compliance: list[ComplianceCheck] = []
     for figure, mf in figures:
         figure.files = export_figure(mf, fig_dir, figure.id, theme, dpi=figure.dpi)
-        for rule, passed, detail in check_figure(mf, figure, theme):
-            compliance.append((f"{figure.id}:{rule}", passed, detail))
+        for r in check_figure(mf, figure, theme):
+            compliance.append(ComplianceCheck(rule=f"{figure.id}:{r.rule}",
+                                              passed=r.passed, detail=r.detail))
 
-    # narrative
     methods = " ".join(methods_paragraph(d, s) for d, s in sources)
     results = " ".join(results_draft(d, s) for d, s in sources)
     report = Report(methods=methods, results=results,
                     captions=[f.caption for f, _ in figures],
-                    stats_notes=dict(sources[0][1].notes))
+                    compliance=compliance, stats_notes=dict(sources[0][1].notes))
 
-    # decision log (flatten across sources, incl. naive alt)
     decisions: list[Decision] = []
     for design, stats in sources:
         decisions.extend(design.decisions)
@@ -108,11 +110,10 @@ def run_figure(
         "figure_files": {f.id: f.files for f, _ in figures},
         "compliance_pass": all_passed(compliance),
         "compliance": to_jsonable(compliance),
-        "bundle_dir": bundle.dir,
+        "bundle_dir": bundle.archive,
         "reproduce_py": bundle.reproduce_py,
         "methods": methods,
         "out_dir": str(out_dir),
-        # Objects for callers that assemble a JobResult (e.g. the run_pipeline seam).
         "_figures": [f for f, _ in figures],
         "_report": report,
         "_bundle": bundle,

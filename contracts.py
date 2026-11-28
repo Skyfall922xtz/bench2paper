@@ -1,127 +1,130 @@
-"""Frozen shared interface for bench2paper.
+"""Bench2Paper — CANONICAL shared interface.
 
-BOOTSTRAP NOTICE (P3 / TRAE-B)
-------------------------------
-P4 owns ``contracts.py`` and is scheduled to commit the canonical dataclasses
-to ``main`` first.  At the time P3 started, no ``contracts.py`` existed on any
-branch, so this provisional version was bootstrapped here to unblock the figure
-engine.  It is inferred verbatim-in-spirit from the four task cards
-(``tasks/p1-ingest.md`` ... ``tasks/p4-app.md``).
+This is the single source of truth for every stream (ingest / schema / design /
+stats / viz / narrative / prov / api / web). It supersedes the three provisional
+forks (P1 plan-verbatim, P3 TRAE-B, P4 codex). See AGENTS.md for the rules.
 
-Rules of engagement:
-  * ADDITIVE-ONLY.  Never remove or rename a field once published.
-  * When P4 lands the canonical contract, reconcile by *adding* any missing
-    fields here; do not fork a second interface.
-  * Stdlib only -- this module must import with zero third-party deps so every
-    stream (ingest / stats / viz / app) can depend on it safely.
+Design principles (locked):
+  * STDLIB-ONLY at import. No pandas / numpy / fastapi import here, so every
+    layer (including the web frontend's codegen and the repro bundle) can depend
+    on it safely. Heavy types live behind the layers, not in the contract.
+  * SERIALIZABLE. Tabular data crosses the boundary as ``records`` (list of
+    JSON-safe dicts), never as a pandas DataFrame. Consumers may rebuild a
+    DataFrame locally; the contract never carries one.
+  * CONTROLLED VOCABULARIES. Roles, stages, test families, chart kinds and
+    templates are Literals so the design/stats selector and the figure chooser
+    can branch on stable enums, not free strings.
+  * PROVENANCE + CONFIDENCE everywhere. Every automated decision is logged with
+    a confidence; every ingest carries its input hash and harvested metadata.
+  * ADDITIVE-ONLY after freeze. Never remove/rename a published field. To change
+    the interface, open a PR that updates this file AND AGENTS.md together.
 
-Dataclasses by owner:
-  P1: Ingest, Column, Decision
-  P2: Design, Replication, Stats (+ plotting summaries)
-  P3: Figure, Report, Bundle
-  P4: JobResult (aggregate)
+Owner: P4 (integration). Reconciled and authored by PM. Round-trip helpers at
+the bottom are used by the CLI, the cache, and reproduce.py.
 """
-
 from __future__ import annotations
 
 import dataclasses
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable, Literal, Protocol
 
-__all__ = [
-    "Decision",
-    "Column",
-    "Ingest",
-    "Replication",
-    "Design",
-    "Comparison",
-    "GroupSummary",
-    "Timepoint",
-    "PlateWell",
-    "DosePoint",
-    "FourPL",
-    "Stats",
-    "Figure",
-    "Report",
-    "Bundle",
-    "JobResult",
-    "to_dict",
-    "to_json",
-    "from_dict",
+# --------------------------------------------------------------------------- #
+# Controlled vocabularies
+# --------------------------------------------------------------------------- #
+Stage = Literal["ingest", "schema", "design", "stats", "figure", "paper", "bundle"]
+Status = Literal["pending", "running", "complete", "failed"]
+Role = Literal["signal", "time", "dose", "well", "sample", "replicate", "factor", "block", "other"]
+Container = Literal["csv", "tsv", "xlsx", "json", "hdf5"]
+TestFamily = Literal[
+    "t2", "paired_t", "wilcoxon", "anova", "kruskal", "anova2", "rm_anova", "mixedlm", "4pl", "spearman"
 ]
+ChartKind = Literal["line", "box", "violin", "heatmap", "4pl", "paired"]
+Template = Literal["nature", "acs", "ieee"]
+Cell = str | int | float | bool | None
+
+STAGES: tuple[Stage, ...] = ("ingest", "schema", "design", "stats", "figure", "paper", "bundle")
+TEMPLATES: tuple[Template, ...] = ("nature", "acs", "ieee")
 
 
 # --------------------------------------------------------------------------- #
-# P1 -- ingest & schema
+# P1 — ingest & schema
 # --------------------------------------------------------------------------- #
-@dataclass
+@dataclass(slots=True)
 class Decision:
-    """One logged inference/choice. Every automated decision carries confidence."""
+    """One logged inference/choice. ``what`` is the decision, ``why`` the reason."""
 
     stage: str
-    choice: str
-    reason: str
+    what: str
+    why: str
     confidence: float = 1.0
     alternatives: tuple[str, ...] = ()
 
 
-@dataclass
+@dataclass(slots=True)
 class Column:
-    """A typed, role-assigned column produced by ingest."""
+    """A typed, role-assigned column. ``unit`` is a pint symbol (e.g. mV, ms, µM)."""
 
     name: str
-    role: str  # subject | time | response | factor | technical_id | well | dose | ...
-    unit: str | None = None
-    confidence: float = 1.0
-    dtype: str = "float64"
+    role: Role
+    unit: str | None
+    dtype: str
+    confidence: float
 
 
-@dataclass
+@dataclass(slots=True)
 class Ingest:
-    """Result of parsing one instrument file."""
+    """Result of parsing one instrument file. Tabular data is serializable records."""
 
-    source: str
-    adapter: str
-    columns: list[Column] = field(default_factory=list)
-    records: list[dict[str, Any]] = field(default_factory=list)
-    raw_metadata: dict[str, str] = field(default_factory=dict)
+    path: str
+    sha256: str
+    container: Container
+    adapter_id: str
+    confidence: float
+    raw_metadata: dict[str, str]
+    columns: list[Column]
+    records: list[dict[str, Cell]]
     decisions: list[Decision] = field(default_factory=list)
-    sha256: str = ""
+
+    @property
+    def row_count(self) -> int:
+        return len(self.records)
 
 
 # --------------------------------------------------------------------------- #
-# P2 -- design inference & statistics
+# P2 — design inference & statistics
 # --------------------------------------------------------------------------- #
-@dataclass
+@dataclass(slots=True)
 class Replication:
     """Biological vs technical nesting (the pseudo-replication story)."""
 
-    biological: str  # factor name, e.g. "mouse"
-    technical: str | None = None  # e.g. "well"
-    n_biological: int = 0
-    n_technical: int = 1
-    nesting: str = ""  # human description, e.g. "wells nested in mice"
+    level: Literal["biological", "technical", "unknown"]
+    subject_col: str | None
+    technical_col: str | None
+    n_bio: int
+    n_tech: int
+    nesting: str = ""
 
 
-@dataclass
+@dataclass(slots=True)
 class Design:
     """Reconstructed experiment design."""
 
-    factors: dict[str, list[str]] = field(default_factory=dict)
-    response: str = "response"
-    response_unit: str | None = None
-    time_factor: str | None = None
-    time_unit: str | None = None
-    paired: bool = False
-    subject_id: str | None = None
-    blocking: str | None = None
-    replication: Replication = field(default_factory=lambda: Replication(biological="subject"))
-    test_family: str = ""
+    factors: dict[str, list[str]]
+    response: str
+    response_unit: str | None
+    time_col: str | None
+    dose_col: str | None
+    pairing: bool
+    subject_col: str | None
+    blocking: str | None
+    replication: Replication
+    test_family: TestFamily
     decisions: list[Decision] = field(default_factory=list)
 
 
-@dataclass
+@dataclass(slots=True)
 class Comparison:
     """One pairwise post-hoc comparison (drives significance brackets)."""
 
@@ -133,30 +136,26 @@ class Comparison:
     significant: bool = False
 
 
-@dataclass
+@dataclass(slots=True)
 class GroupSummary:
-    """Per-group summary at the *honest* (biological) replicate level."""
+    """Per-group summary at the honest (biological) replicate level."""
 
     label: str
     n: int
     mean: float
     sem: float
     sd: float
-    values: tuple[float, ...] = ()  # biological-replicate means, for overlaid points
+    values: tuple[float, ...] = ()
 
 
-@dataclass
+@dataclass(slots=True)
 class Timepoint:
-    """One timepoint of a time course, with a summary per group."""
-
     t: float
     groups: list[GroupSummary] = field(default_factory=list)
 
 
-@dataclass
+@dataclass(slots=True)
 class PlateWell:
-    """One well of a plate, for the z-scored heatmap."""
-
     well: str
     row: str
     col: int
@@ -164,10 +163,8 @@ class PlateWell:
     role: str = "sample"  # sample | positive | negative | blank
 
 
-@dataclass
+@dataclass(slots=True)
 class DosePoint:
-    """One dose level of a dose-response, summarized across replicates."""
-
     dose: float
     mean: float
     sem: float
@@ -175,14 +172,11 @@ class DosePoint:
     values: tuple[float, ...] = ()
 
 
-@dataclass
+@dataclass(slots=True)
 class FourPL:
-    """Four-parameter logistic fit: y = bottom + (top-bottom)/(1+(ec50/x)^hill).
-
-    ``cov`` is the 4x4 parameter covariance (bottom, top, ec50, hill) used by the
-    renderer to draw a delta-method confidence band.  ``ec50_ci`` is the profile
-    CI for EC50.  All values are computed by the fitter, never typed.
-    """
+    """y = bottom + (top-bottom)/(1+(ec50/x)^hill). ``cov`` is the 4x4 parameter
+    covariance (bottom, top, ec50, hill) for a delta-method band; ``ec50_ci`` is
+    the EC50 confidence interval. All values computed by the fitter, never typed."""
 
     bottom: float
     top: float
@@ -193,24 +187,26 @@ class FourPL:
     cov: tuple[tuple[float, ...], ...] = ()
 
 
-@dataclass
+@dataclass(slots=True)
 class Stats:
-    """The honest statistical result plus everything P3 needs to render/write."""
+    """The honest statistical result plus everything viz/narrative need."""
 
-    test: str = ""
-    statistic: float = 0.0
-    df: tuple[float, ...] = ()
-    p: float = 1.0
-    effect_size: float = 0.0
-    effect_name: str = ""
-    ci: tuple[float, float] = (0.0, 0.0)
-    assumptions: dict[str, bool] = field(default_factory=dict)
-    correction: str | None = None
-    comparisons: list[Comparison] = field(default_factory=list)
+    test: str
+    statistic: float
+    df: tuple[float, ...]
+    p: float
+    p_adj: float | None
+    correction: str | None
+    effect_name: str
+    effect_size: float
+    ci: tuple[float, float] | None
+    assumptions: dict[str, bool | float]
+    n_used: int
     alt: "Stats | None" = None  # naive pseudo-replicated result (well-level)
-    notes: dict[str, str] = field(default_factory=dict)  # hand-off facts for templates
+    notes: dict[str, str] = field(default_factory=dict)
     decisions: list[Decision] = field(default_factory=list)
-    # Plotting payloads (any subset may be populated depending on design family):
+    comparisons: list[Comparison] = field(default_factory=list)
+    # Plotting payloads (subset populated per design family):
     groups: list[GroupSummary] = field(default_factory=list)
     timecourse: list[Timepoint] = field(default_factory=list)
     plate: list[PlateWell] = field(default_factory=list)
@@ -220,69 +216,115 @@ class Stats:
 
 
 # --------------------------------------------------------------------------- #
-# P3 -- figures, paper, bundle
+# P3 — figures, paper, bundle
 # --------------------------------------------------------------------------- #
-@dataclass
+@dataclass(slots=True)
+class ComplianceCheck:
+    rule: str
+    passed: bool
+    detail: str
+
+
+@dataclass(slots=True)
 class Figure:
-    """A rendered figure. ``spec`` must be rich enough to re-render AND to
-    compliance-check without the original instrument file."""
+    """``spec`` must be rich enough to re-render AND compliance-check without the
+    original instrument file. ``buffer_sha256`` hashes the rendered pixels."""
 
     id: str
-    kind: str  # timecourse | groups | heatmap | dose_response
-    template: str  # nature | acs | ieee
+    kind: ChartKind
+    template: Template
     width_mm: float
     height_mm: float
     dpi: int
     caption: str
     spec: dict[str, Any] = field(default_factory=dict)
     files: dict[str, str] = field(default_factory=dict)  # format -> path
-    buffer_sha256: str = ""  # hash of the rendered pixel buffer (not the file)
+    buffer_sha256: str = ""
 
 
-@dataclass
+@dataclass(slots=True)
 class Report:
     """Journal-voice text generated deterministically from Design + Stats."""
 
-    methods: str = ""
-    results: str = ""
+    methods: str
+    results: str
     captions: list[str] = field(default_factory=list)
+    compliance: list[ComplianceCheck] = field(default_factory=list)
     stats_notes: dict[str, str] = field(default_factory=dict)
 
 
-@dataclass
+@dataclass(slots=True)
 class Bundle:
     """Reproducibility bundle manifest."""
 
-    dir: str
+    archive: str
     reproduce_py: str
     requirements: str
     input_hashes: dict[str, str] = field(default_factory=dict)
     decision_log: list[Decision] = field(default_factory=list)
-    figure_hashes: dict[str, str] = field(default_factory=dict)  # figure id -> buffer sha256
+    figure_hashes: dict[str, str] = field(default_factory=dict)
     manifest: dict[str, Any] = field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- #
-# P4 -- aggregate job result
+# P4 — aggregate job result + transport events
 # --------------------------------------------------------------------------- #
-@dataclass
-class JobResult:
-    """Everything the app shows across its tabs."""
+@dataclass(slots=True)
+class DatasetResult:
+    """One input file's full analysis (the demo drops several files)."""
 
+    filename: str
+    row_count: int
+    preview: list[dict[str, Cell]]
+    columns: list[Column]
     design: Design
     stats: Stats
+    figure: Figure
+    report: Report
+    bundle: Bundle
     ingest: Ingest | None = None
-    figures: list[Figure] = field(default_factory=list)
-    report: Report = field(default_factory=Report)
-    compliance: list[tuple[str, bool, str]] = field(default_factory=list)
-    bundle: Bundle | None = None
+
+
+@dataclass(slots=True)
+class JobResult:
+    datasets: list[DatasetResult]
+    decisions: list[Decision]
+    template: Template
+    stage_timings_ms: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class JobEvent:
+    job_id: str
+    stage: Stage
+    status: Status
+    msg: str
+    confidence: float | None = None
 
 
 # --------------------------------------------------------------------------- #
-# JSON round-trip helpers (stdlib only).  Used by the CLI, reproduce.py, cache.
+# The orchestration seam. Every analysis engine implements this signature; the
+# API selects one via BENCH2PAPER_RUNNER. Implementation lives in pipeline/,
+# composing ingest -> schema -> design -> stats -> figure -> paper -> bundle.
+# --------------------------------------------------------------------------- #
+Emit = Callable[[Stage, Status, str, float | None], None]
+
+
+class Runner(Protocol):
+    def __call__(
+        self,
+        inputs: list[Path],
+        config: dict[str, Any],
+        template: str,
+        output_dir: Path,
+        emit: Emit | None = None,
+    ) -> JobResult: ...
+
+
+# --------------------------------------------------------------------------- #
+# JSON round-trip helpers (stdlib only). Used by the CLI, cache, reproduce.py.
 # --------------------------------------------------------------------------- #
 def to_dict(obj: Any) -> Any:
-    """Recursively convert dataclasses / tuples / sets into JSON-safe structures."""
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: to_dict(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
     if isinstance(obj, dict):
@@ -291,68 +333,39 @@ def to_dict(obj: Any) -> Any:
         return [to_dict(v) for v in obj]
     if isinstance(obj, set):
         return sorted(to_dict(v) for v in obj)
+    if isinstance(obj, Path):
+        return str(obj)
     return obj
 
 
 def to_json(obj: Any, *, indent: int | None = 2) -> str:
-    return json.dumps(to_dict(obj), indent=indent, ensure_ascii=False, sort_keys=True)
+    return json.dumps(to_dict(obj), indent=indent, ensure_ascii=False, sort_keys=True, allow_nan=False)
 
 
-def _construct(cls: type, data: Any) -> Any:
-    """Best-effort reconstruction of a dataclass from a plain dict."""
-    if not dataclasses.is_dataclass(cls) or not isinstance(data, dict):
-        return data
-    kwargs: dict[str, Any] = {}
-    type_hints = {f.name: f.type for f in dataclasses.fields(cls)}
-    for f in dataclasses.fields(cls):
-        if f.name not in data:
-            continue
-        kwargs[f.name] = _coerce(type_hints[f.name], data[f.name])
-    return cls(**kwargs)
-
-
-# Map of string type hints -> concrete classes for the fields we round-trip.
 _REGISTRY: dict[str, type] = {
-    "Decision": Decision,
-    "Column": Column,
-    "Ingest": Ingest,
-    "Replication": Replication,
-    "Design": Design,
-    "Comparison": Comparison,
-    "GroupSummary": GroupSummary,
-    "Timepoint": Timepoint,
-    "PlateWell": PlateWell,
-    "DosePoint": DosePoint,
-    "FourPL": FourPL,
-    "Stats": Stats,
-    "Figure": Figure,
-    "Report": Report,
-    "Bundle": Bundle,
-    "JobResult": JobResult,
+    "Decision": Decision, "Column": Column, "Ingest": Ingest, "Replication": Replication,
+    "Design": Design, "Comparison": Comparison, "GroupSummary": GroupSummary, "Timepoint": Timepoint,
+    "PlateWell": PlateWell, "DosePoint": DosePoint, "FourPL": FourPL, "Stats": Stats,
+    "ComplianceCheck": ComplianceCheck, "Figure": Figure, "Report": Report, "Bundle": Bundle,
+    "DatasetResult": DatasetResult, "JobResult": JobResult, "JobEvent": JobEvent,
 }
 
 
 def _coerce(hint: Any, value: Any) -> Any:
-    """Resolve a (possibly stringified) annotation and rebuild nested dataclasses."""
     if value is None:
         return None
     text = hint if isinstance(hint, str) else getattr(hint, "__name__", "")
-    # Strip Optional / forward-ref quotes / module prefixes.
     core = text.replace("typing.", "").strip()
-    # list[X]
     if core.startswith("list[") and core.endswith("]"):
-        inner = core[5:-1].strip().strip("'\"")
-        cls = _REGISTRY.get(inner.split(".")[-1])
+        inner = core[5:-1].strip().strip("'\"").split(".")[-1]
+        cls = _REGISTRY.get(inner)
         if cls is not None and isinstance(value, list):
             return [_construct(cls, v) for v in value]
         return value
-    # tuple[X, ...] -> keep as tuple of coerced scalars
     if core.startswith("tuple["):
         return tuple(value) if isinstance(value, (list, tuple)) else value
-    # dict[...] -> recurse values generically
     if core.startswith("dict["):
         return value
-    # Optional forward ref to a dataclass (e.g. "Stats | None")
     for token in core.replace("|", " ").split():
         token = token.strip().strip("'\"").split(".")[-1]
         if token in _REGISTRY and isinstance(value, dict):
@@ -360,6 +373,22 @@ def _coerce(hint: Any, value: Any) -> Any:
     return value
 
 
+def _construct(cls: type, data: Any) -> Any:
+    if not dataclasses.is_dataclass(cls) or not isinstance(data, dict):
+        return data
+    hints = {f.name: f.type for f in dataclasses.fields(cls)}
+    kwargs = {f.name: _coerce(hints[f.name], data[f.name]) for f in dataclasses.fields(cls) if f.name in data}
+    return cls(**kwargs)
+
+
 def from_dict(cls: type, data: dict[str, Any]) -> Any:
-    """Rebuild a dataclass instance (with nested dataclasses) from a dict."""
     return _construct(cls, data)
+
+
+__all__ = [
+    "Stage", "Status", "Role", "Container", "TestFamily", "ChartKind", "Template", "Cell",
+    "STAGES", "TEMPLATES", "Decision", "Column", "Ingest", "Replication", "Design", "Comparison",
+    "GroupSummary", "Timepoint", "PlateWell", "DosePoint", "FourPL", "Stats", "ComplianceCheck",
+    "Figure", "Report", "Bundle", "DatasetResult", "JobResult", "JobEvent", "Emit", "Runner",
+    "to_dict", "to_json", "from_dict",
+]
