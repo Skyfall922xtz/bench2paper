@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Activity, Check, CircleAlert, Clock3, ListFilter, LoaderCircle, Search } from "lucide-react";
 
+import { useLanguage } from "../language";
 import { formatConfidence, formatMeasure, latestStageEvents, stages } from "../model";
 import type { JobSnapshot, StageStatus } from "../model";
 
@@ -11,6 +12,7 @@ interface PipelineProps {
 }
 
 export function Pipeline({ job, pending, reconnecting }: PipelineProps) {
+  const { t } = useLanguage();
   const latest = latestStageEvents(job?.events ?? []);
   const completed = stages.filter(({ id }) => latest.get(id)?.status === "complete").length;
   const jobState = job?.status === "complete" ? "Complete" :
@@ -23,15 +25,15 @@ export function Pipeline({ job, pending, reconnecting }: PipelineProps) {
       <div className="panel-heading">
         <span className="panel-icon"><Activity size={19} /></span>
         <div>
-          <h2 id="pipeline-heading">Pipeline</h2>
-          <p>{completed} of {stages.length} stages complete</p>
+          <h2 id="pipeline-heading">{t("Pipeline")}</h2>
+          <p>{t("{done} of {total} stages complete", { done: completed, total: stages.length })}</p>
         </div>
         <span className={`pill pill-${job?.status ?? "idle"}`} role="status">
-          <span className="pill-dot" />{jobState}
+          <span className="pill-dot" />{t(jobState)}
         </span>
       </div>
 
-      <div className="progress-track" role="progressbar" aria-label="Pipeline stages complete" aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={completed}>
+      <div className="progress-track" role="progressbar" aria-label={t("Pipeline stages complete")} aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={completed}>
         <span style={{ width: `${completed / stages.length * 100}%` }} />
       </div>
 
@@ -47,8 +49,8 @@ export function Pipeline({ job, pending, reconnecting }: PipelineProps) {
                   status === "failed" ? <CircleAlert size={15} /> :
                   String(index + 1).padStart(2, "0")}
               </span>
-              <span>{label}</span>
-              <span className={duration === undefined ? "stage-status" : "stage-status stage-duration"}>{duration !== undefined ? `${formatMeasure(duration)} ms` : status}</span>
+              <span>{t(label)}</span>
+              <span className={duration === undefined ? "stage-status" : "stage-status stage-duration"}>{duration !== undefined ? `${formatMeasure(duration)} ms` : t(status)}</span>
             </li>
           );
         })}
@@ -58,6 +60,7 @@ export function Pipeline({ job, pending, reconnecting }: PipelineProps) {
 }
 
 export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
+  const { t } = useLanguage();
   const [query, setQuery] = useState("");
   const [stage, setStage] = useState("");
   const entries = job?.result?.decisions ?? job?.events ?? [];
@@ -73,32 +76,32 @@ export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
       <div className="panel-heading">
         <span className="panel-icon"><ListFilter size={19} /></span>
         <div>
-          <h2 id="decision-heading">Decision log</h2>
+          <h2 id="decision-heading">{t("Decision log")}</h2>
         </div>
-        <span className="count-tag">{visibleEntries.length === entries.length ? `${entries.length} entries` : `${visibleEntries.length} of ${entries.length}`}</span>
+        <span className="count-tag">{visibleEntries.length === entries.length ? t("{count} entries", { count: entries.length }) : t("{shown} of {total}", { shown: visibleEntries.length, total: entries.length })}</span>
       </div>
 
       {entries.length ? (
         <div className="log-filters">
-          <label className="log-search"><Search size={15} aria-hidden="true" /><input aria-label="Search decisions" type="search" placeholder="Search decisions" value={query} onChange={event => setQuery(event.target.value)} /></label>
-          <select aria-label="Filter decisions by stage" value={selectedStage} onChange={event => setStage(event.target.value)}>
-            <option value="">All stages</option>
-            {stageOptions.map(name => <option key={name} value={name}>{stages.find(item => item.id === name)?.label ?? name}</option>)}
+          <label className="log-search"><Search size={15} aria-hidden="true" /><input aria-label={t("Search decisions")} type="search" placeholder={t("Search decisions")} value={query} onChange={event => setQuery(event.target.value)} /></label>
+          <select aria-label={t("Filter decisions by stage")} value={selectedStage} onChange={event => setStage(event.target.value)}>
+            <option value="">{t("All stages")}</option>
+            {stageOptions.map(name => <option key={name} value={name}>{t(stages.find(item => item.id === name)?.label ?? name)}</option>)}
           </select>
         </div>
       ) : null}
       {visibleEntries.length ? (
-        <ol className="decisions" aria-label="Analysis decisions">
+        <ol className="decisions" aria-label={t("Analysis decisions")}>
           {visibleEntries.map(({ entry, index }) => (
             <li key={index}>
-              <span className="decisions-stage">{stages.find(stage => stage.id === entry.stage)?.label ?? entry.stage}</span>
+              <span className="decisions-stage">{t(stages.find(stage => stage.id === entry.stage)?.label ?? entry.stage)}</span>
               <div className="decision-content">
                 {"what" in entry ? (
                   <>
                     <strong>{entry.what}</strong>
                     {entry.why ? <p>{entry.why}</p> : null}
                     {entry.alternatives.length ? (
-                      <details><summary>Alternatives</summary><ul>{entry.alternatives.map(option => <li key={option}>{option}</li>)}</ul></details>
+                      <details><summary>{t("Alternatives")}</summary><ul>{entry.alternatives.map(option => <li key={option}>{option}</li>)}</ul></details>
                     ) : null}
                   </>
                 ) : entry.msg}
@@ -112,7 +115,7 @@ export function DecisionLog({ job }: Pick<PipelineProps, "job">) {
       ) : (
         <div className="empty-log">
           <Clock3 size={17} />
-          <span>{entries.length ? "No decisions match these filters." : "Decisions appear here as the pipeline runs."}</span>
+          <span>{t(entries.length ? "No decisions match these filters." : "Decisions appear here as the pipeline runs.")}</span>
         </div>
       )}
     </section>

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert, FlaskConical, X } from "lucide-react";
 
+import { LanguageSelect, useLanguage } from "./language";
 import { getDemoFiles } from "./api";
 import { DatasetShortcuts, Overview } from "./components/Overview";
 import { DecisionLog, Pipeline } from "./components/Pipeline";
 import { Results } from "./components/Results";
 import { Upload } from "./components/Upload";
+import type { UploadProblem } from "./components/Upload";
 import type { Tab, Template } from "./model";
 import { useJob } from "./useJob";
 
@@ -51,11 +53,12 @@ function useHealth() {
 }
 
 export function App() {
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<Tab>("Data");
   const [selectedFilename, setSelectedFilename] = useState<string>();
   const [files, setFiles] = useState<File[]>([]);
   const [template, setTemplate] = useState<Template>("nature");
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | UploadProblem[] | null>(null);
   const [dismissedJobError, setDismissedJobError] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const demoRequest = useRef<AbortController | null>(null);
@@ -102,27 +105,30 @@ export function App() {
 
   return (
     <>
-      <a className="skip-link" href="#workspace">Skip to workspace</a>
+      <a className="skip-link" href="#workspace">{t("Skip to workspace")}</a>
       <header className="site-header">
         <div className="header-inner">
           <div className="wordmark">
             <span className="brand-mark"><FlaskConical size={23} strokeWidth={1.9} /></span>
             <span>bench<span className="wordmark-digit">2</span>paper</span>
           </div>
-          <nav className="workspace-nav" aria-label="Workspace sections">
-            <a href="#sources">Source files</a>
-            <a href="#pipeline">Pipeline</a>
-            <a href="#results">Results</a>
+          <nav className="workspace-nav" aria-label={t("Workspace sections")}>
+            <a href="#sources">{t("Source files")}</a>
+            <a href="#pipeline">{t("Pipeline")}</a>
+            <a href="#results">{t("Results")}</a>
           </nav>
-          <div className={`pill api-chip api-${apiState}`} role="status">
-            <span className="pill-dot" /> {apiLabels[apiState]}
+          <div className="header-tools">
+            <LanguageSelect />
+            <div className={`pill api-chip api-${apiState}`} role="status">
+              <span className="pill-dot" /> {t(apiLabels[apiState])}
+            </div>
           </div>
         </div>
       </header>
 
       <main id="workspace" className="workspace">
         <section className="workspace-intro" aria-labelledby="workspace-title">
-          <h1 id="workspace-title">Analysis workspace</h1>
+          <h1 id="workspace-title">{t("Analysis workspace")}</h1>
         </section>
 
         <Overview files={files.length} job={job} datasets={datasets} onTabChange={setActiveTab} />
@@ -162,8 +168,13 @@ export function App() {
       {visibleError ? (
         <div className="error-toast" role="alert">
           <CircleAlert size={20} />
-          <div><strong>{uploadError ? "Files could not be added" : "Analysis error"}</strong><p>{visibleError}</p></div>
-          <button type="button" aria-label="Dismiss error" className="icon-button" onClick={() => {
+          <div>
+            <strong>{t(uploadError ? "Files could not be added" : "Analysis error")}</strong>
+            {Array.isArray(visibleError)
+              ? visibleError.map(({ file, message }, index) => <p key={index}>{t("{file}: {message}", { file, message: t(message) })}</p>)
+              : <p>{t(visibleError)}</p>}
+          </div>
+          <button type="button" aria-label={t("Dismiss error")} className="icon-button" onClick={() => {
             if (uploadError) setUploadError(null);
             else setDismissedJobError(true);
           }}><X size={17} /></button>

@@ -70,6 +70,24 @@ button:disabled, select:disabled { cursor: not-allowed; }
   min-height: 60px;
 }
 
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.language-select {
+  min-height: 34px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  background: #1f2a39;
+  color: var(--color-ink);
+  font-size: 12px;
+}
+
+.language-select:hover { border-color: #6f819b; }
+
 .wordmark {
   @apply flex items-center gap-3 font-semibold;
   font-size: 18px;

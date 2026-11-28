@@ -1,6 +1,7 @@
 import { ArrowRight, ChevronDown, FileSpreadsheet, LoaderCircle, UploadCloud, X } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 
+import { useLanguage } from "../language";
 import { templates } from "../model";
 import type { Template } from "../model";
 
@@ -21,19 +22,25 @@ function fileSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export interface UploadProblem {
+  file: string;
+  message: string;
+}
+
 interface UploadProps {
   files: File[];
   template: Template;
   pending: boolean;
   loadingDemo: boolean;
   onFiles: (files: File[]) => void;
-  onError: (error: string | null) => void;
+  onError: (error: UploadProblem[] | null) => void;
   onTemplate: (template: Template) => void;
   onRun: () => void;
   onLoadDemo: () => void;
 }
 
 export function Upload({ files, template, pending, loadingDemo, onFiles, onError, onTemplate, onRun, onLoadDemo }: UploadProps) {
+  const { t } = useLanguage();
   const locked = pending || loadingDemo;
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
     accept: acceptedTypes,
@@ -43,26 +50,28 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
     noKeyboard: true,
     onDrop(accepted, rejected) {
       const uniqueFiles = new Map(files.map(file => [file.name, file]));
-      const messages = rejected.map(({ file, errors }) => `${file.name}: ${errors.map(error =>
-        error.code === "file-too-large" ? "exceeds the 32 MiB file limit" : error.message,
-      ).join(", ")}`);
+      const messages = rejected.flatMap(({ file, errors }) => errors.map(error => ({
+        file: file.name,
+        message: error.code === "file-too-large" ? "exceeds the 32 MiB file limit"
+          : error.code === "file-invalid-type" ? "unsupported file type" : error.message,
+      })));
       let bytes = files.reduce((total, file) => total + file.size, 0);
       for (const file of accepted) {
         const previous = uniqueFiles.get(file.name);
         if (!previous && uniqueFiles.size === maxFiles) {
-          messages.push(`${file.name}: at most eight files per analysis`);
+          messages.push({ file: file.name, message: "at most eight files per analysis" });
           continue;
         }
         const nextBytes = bytes - (previous?.size ?? 0) + file.size;
         if (nextBytes > maxTotalSize) {
-          messages.push(`${file.name}: the analysis would exceed the 80 MiB upload limit`);
+          messages.push({ file: file.name, message: "the analysis would exceed the 80 MiB upload limit" });
           continue;
         }
         uniqueFiles.set(file.name, file);
         bytes = nextBytes;
       }
       onFiles([...uniqueFiles.values()]);
-      onError(messages.length ? messages.join(". ") : null);
+      onError(messages.length ? messages : null);
     },
   });
 
@@ -71,7 +80,7 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
       <div className="panel-heading">
         <span className="panel-icon"><UploadCloud size={19} /></span>
         <div>
-          <h2 id="upload-heading">Source files</h2>
+          <h2 id="upload-heading">{t("Source files")}</h2>
 
         </div>
       </div>
@@ -80,17 +89,17 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
         {...getRootProps({ className: `dropzone ${isDragActive ? "dropzone-active" : ""}` })}
         aria-busy={locked}
       >
-        <input {...getInputProps({ "aria-label": "Upload instrument files" })} />
+        <input {...getInputProps({ "aria-label": t("Upload instrument files") })} />
         <FileSpreadsheet className="dropzone-icon" size={23} aria-hidden="true" />
         <div className="dropzone-copy">
-          <p className="dropzone-title">{isDragActive ? "Release to add files" : "Drop instrument files here"}</p>
+          <p className="dropzone-title">{t(isDragActive ? "Release to add files" : "Drop instrument files here")}</p>
           <p className="formats">CSV, TSV, TXT, XLSX</p>
         </div>
-        <button className="button button-neutral" type="button" onClick={open} disabled={locked}>Browse files</button>
+        <button className="button button-neutral" type="button" onClick={open} disabled={locked}>{t("Browse files")}</button>
       </div>
 
       {files.length ? (
-        <ul className="file-list" aria-label="Selected files">
+        <ul className="file-list" aria-label={t("Selected files")}>
           {files.map(file => (
             <li key={file.name}>
               <FileSpreadsheet size={16} />
@@ -99,7 +108,7 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
               <button
                 type="button"
                 className="icon-button"
-                aria-label={`Remove ${file.name}`}
+                aria-label={t("Remove {file}", { file: file.name })}
                 onClick={() => {
                   onFiles(files.filter(entry => file.name !== entry.name));
                   onError(null);
@@ -113,7 +122,7 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
 
       <div className="upload-actions">
         <label className="template-field">
-          <span>Journal template</span>
+          <span>{t("Journal template")}</span>
           <div className="select-wrap">
             <select value={template} onChange={event => onTemplate(event.target.value as Template)} disabled={locked}>
               {templates.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
@@ -128,14 +137,14 @@ export function Upload({ files, template, pending, loadingDemo, onFiles, onError
           disabled={locked || !files.length}
         >
           {pending ? <LoaderCircle size={17} className="spinner" /> : null}
-          {pending ? "Analyzing files" : "Run analysis"}
+          {t(pending ? "Analyzing files" : "Run analysis")}
           {pending ? null : <ArrowRight size={17} />}
         </button>
       </div>
 
       <button type="button" className="text-button demo-button" onClick={onLoadDemo} disabled={locked}>
         {loadingDemo ? <LoaderCircle size={16} className="spinner" aria-hidden="true" /> : null}
-        {loadingDemo ? "Loading example files" : "Load example files"}
+        {t(loadingDemo ? "Loading example files" : "Load example files")}
       </button>
     </section>
   );

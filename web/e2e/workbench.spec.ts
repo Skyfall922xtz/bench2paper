@@ -33,6 +33,17 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   await shortcuts.getByRole('link', { name: /plate_run_07\.xlsx/i }).click();
   await expect(dataset).toHaveValue('plate_run_07.xlsx');
 
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+  await expect(page.getByRole('tablist', { name: '结果视图' }).getByRole('tab')).toHaveText(['数据', '设计', '统计', '论文', '合规检查', '归档']);
+  await expect(page.getByRole('tab', { name: '合规检查' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel').getByRole('heading', { name: '图表合规性' })).toBeVisible();
+  await page.getByRole('tab', { name: '数据' }).click();
+  await expect(page.getByRole('table', { name: '数据预览' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '结果数据集' })).toHaveValue('plate_run_07.xlsx');
+  await expect(page.getByText('实时分析', { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
+  await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+
   const search = page.getByRole('searchbox', { name: 'Search decisions' });
   await search.fill('held-out');
   const log = page.getByRole('list', { name: 'Analysis decisions' });
@@ -123,4 +134,44 @@ test('lets users recover from an unsupported file on a small screen', async ({ p
   const [keyboardChooser] = await Promise.all([page.waitForEvent('filechooser'), browse.press('Enter')]);
   await keyboardChooser.setFiles([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('switches the mobile workspace language, keeps files and remembers the preference', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Analysis workspace' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.getByRole('heading', { name: '分析工作区' })).toBeVisible();
+  await page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '源文件' }).click();
+  await expect(page).toHaveURL(/#sources$/);
+
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: '选择文件' }).click(),
+  ]);
+  await chooser.setFiles({
+    name: 'example.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('example.json：不支持此文件类型');
+  await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
+  await expect(alert).toContainText('example.json: unsupported file type');
+  await page.getByRole('button', { name: 'Dismiss error' }).click();
+
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+  await page.getByRole('button', { name: '加载示例文件' }).click();
+  await expect(page.getByRole('list', { name: '已选文件' }).getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: '运行分析' })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
+  await expect(page.getByRole('list', { name: 'Selected files' }).getByRole('listitem')).toHaveCount(3);
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: '界面语言' })).toHaveValue('zh-CN');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.getByRole('heading', { name: '分析工作区' })).toBeVisible();
 });
