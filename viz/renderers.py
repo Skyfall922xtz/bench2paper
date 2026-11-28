@@ -337,7 +337,12 @@ def render_dose(stats: Stats, design: Design, theme: Theme, *,
     unit = stats.dose_unit or "uM"
     data = {"points": points, "dose_unit": unit,
             "fit": {"bottom": fit.bottom, "top": fit.top, "ec50": fit.ec50,
-                    "hill": fit.hill, "cov": [list(r) for r in fit.cov],
+                    "hill": fit.hill,
+                    # Normalize cov to a 4x4 float matrix regardless of whether it
+                    # arrived as nested tuples or lists (contracts JSON round-trip
+                    # loosens inner tuples to lists); the delta-method band must be
+                    # identical either way.
+                    "cov": [[float(v) for v in r] for r in fit.cov],
                     "ec50_ci": list(fit.ec50_ci)},
             "labels": {"x": _label("Dose", unit),
                        "y": _label(design.response, design.response_unit)}}

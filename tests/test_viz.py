@@ -195,6 +195,39 @@ def test_dose_renderer_rerender_match(dose):
     assert buffer_hash(mf2) == buffer_hash(mf)
 
 
+def test_4pl_cov_roundtrip_band_invariant(dose):
+    # Issue #7 (P3 payload): contracts JSON round-trip loosens cov inner tuples to
+    # lists; the rendered delta-method CI band must be pixel-identical either way.
+    d, s = dose
+    th = get_theme("nature")
+    _, mf_tuples = R.render_dose(s, d, th, caption="x")
+    s_round = from_dict(Stats, json.loads(to_json(s)))  # cov inner tuples -> lists
+    _, mf_lists = R.render_dose(s_round, d, th, caption="x")
+    assert buffer_hash(mf_tuples) == buffer_hash(mf_lists)
+
+
+def test_4pl_delta_band_matches_numerical_reference(dose):
+    # Validate the analytic delta-method gradient against an independent
+    # finite-difference reference (not the engine's own output).
+    d, s = dose
+    fit = s.dose_fit
+    cov = np.asarray(fit.cov, dtype=float)
+    params = [fit.bottom, fit.top, fit.ec50, fit.hill]
+    for x in (0.1, 1.0, 10.0):
+        g = R._fourpl_grad(np.array([x]), *params)[0]
+        var_analytic = float(g @ cov @ g)
+        eps = 1e-6
+        num = []
+        for i in range(4):
+            pp, pm = list(params), list(params)
+            pp[i] += eps
+            pm[i] -= eps
+            num.append((R._fourpl(np.array([x]), *pp)[0]
+                        - R._fourpl(np.array([x]), *pm)[0]) / (2 * eps))
+        var_num = float(np.array(num) @ cov @ np.array(num))
+        assert abs(var_analytic - var_num) < 1e-5 * max(1.0, var_num)
+
+
 def test_two_renders_identical_pixel_hash(plate):
     d, s = plate
     th = get_theme("nature")
