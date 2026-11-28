@@ -5,6 +5,8 @@ import {
   FileChartColumn, FileSpreadsheet, GitFork, ScrollText, ShieldCheck, Table2,
 } from "lucide-react";
 
+import { useLanguage } from "../language";
+import type { Translate } from "../language";
 import { artifactUrl, displayLabel, formatConfidence, formatCount, formatMeasure, tabs, templates, testFamilyLabels } from "../model";
 import type { AdapterValidation, BundleResult, ComplianceCheck, DatasetResult, Figure, JobSnapshot, Tab, Template } from "../model";
 import { Statistics } from "./Statistics";
@@ -19,9 +21,9 @@ const chartTitles: Record<Figure["kind"], string> = {
   paired: "Matched samples", heatmap: "Plate heatmap", "4pl": "Concentration–response",
 };
 
-function figureTitle(figure: Figure, index: number) {
+function figureTitle(figure: Figure, index: number, t: Translate) {
   const title = typeof figure.spec.title === "string" && figure.spec.title.trim();
-  return title || `Figure ${index + 1} · ${chartTitles[figure.kind]}`;
+  return title || t("Figure {number} · {kind}", { number: index + 1, kind: t(chartTitles[figure.kind]) });
 }
 
 interface ResultProps {
@@ -29,15 +31,17 @@ interface ResultProps {
   job: JobSnapshot | null;
   pending: boolean;
   onTemplate: (template: Template) => void;
+  selectedFilename: string | undefined;
+  onDatasetChange: (filename: string) => void;
+  activeTab: Tab;
+  onTabChange: (tab: Tab) => void;
 }
 
-export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
-  const [activeTab, setActiveTab] = useState<Tab>("Data");
-  const [selectedFilename, setSelectedFilename] = useState<string>();
+export function Results({ datasets, job, pending, onTemplate, selectedFilename, onDatasetChange, activeTab, onTabChange }: ResultProps) {
+  const { t } = useLanguage();
   const [figureSelection, setFigureSelection] = useState<Record<string, string>>({});
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const dataset = datasets.find(entry => entry.filename === selectedFilename) ?? datasets[0];
-
 
   function switchTab(event: KeyboardEvent<HTMLButtonElement>, tab: Tab) {
     let index = tabs.indexOf(tab);
@@ -51,34 +55,34 @@ export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
     const next = tabs[index];
     if (!next) return;
     event.preventDefault();
-    setActiveTab(next);
+    onTabChange(next);
     tabRefs.current[next]?.focus();
   }
 
   return (
-    <section className="panel results-panel" aria-labelledby="results-heading" aria-busy={pending}>
+    <section id="results" className="panel results-panel" aria-labelledby="results-heading" aria-busy={pending}>
       <div className="panel-heading">
         <span className="panel-icon"><FileChartColumn size={19} /></span>
         <div>
-          <h2 id="results-heading">Analysis results</h2>
-          <p>{job?.result ? `${formatCount(datasets.length)} ${datasets.length === 1 ? "dataset" : "datasets"} analyzed` : "Inspect the data, analysis, and exportable outputs."}</p>
+          <h2 id="results-heading">{t("Analysis results")}</h2>
+          {job?.result ? <p>{t(datasets.length === 1 ? "{count} dataset" : "{count} datasets", { count: formatCount(datasets.length) })}</p> : null}
         </div>
-        {job?.result ? <span className="pill source-tag"><span className="pill-dot" />{sourceCopy[job.source]}</span> : null}
+        {job?.result ? <span className="pill source-tag"><span className="pill-dot" />{t(sourceCopy[job.source])}</span> : null}
       </div>
 
       {dataset ? (
         <>
           <div className="result-file-bar">
-            <label htmlFor="result-dataset"><FileSpreadsheet size={16} /> Result dataset</label>
+            <label htmlFor="result-dataset"><FileSpreadsheet size={16} /> {t("Result dataset")}</label>
             <div className="select-wrap result-select">
-              <select id="result-dataset" value={dataset.filename} onChange={event => setSelectedFilename(event.target.value)}>
+              <select id="result-dataset" value={dataset.filename} onChange={event => onDatasetChange(event.target.value)}>
                 {datasets.map(entry => <option key={entry.filename} value={entry.filename}>{entry.filename}</option>)}
               </select>
               <ChevronDown size={15} aria-hidden="true" />
             </div>
           </div>
 
-          <div role="tablist" aria-label="Result views" className="result-tabs">
+          <div role="tablist" aria-label={t("Result views")} className="result-tabs">
             {tabs.map(tab => {
               const Icon = tabIcons[tab];
               return (
@@ -92,10 +96,10 @@ export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
                   tabIndex={tab === activeTab ? 0 : -1}
                   ref={element => { tabRefs.current[tab] = element; }}
                   onKeyDown={event => switchTab(event, tab)}
-                  onClick={() => setActiveTab(tab)}
+                  onClick={() => onTabChange(tab)}
                 >
                   <Icon size={16} />
-                  {tab}
+                  {t(tab)}
                 </button>
               );
             })}
@@ -118,11 +122,8 @@ export function Results({ datasets, job, pending, onTemplate }: ResultProps) {
         </>
       ) : (
         <div className="empty-results">
-          <FileChartColumn size={28} strokeWidth={1.5} />
-          <p>{pending ? "Analysis in progress" : job ? "No results for this run" : "No analysis yet"}</p>
-          <span>{pending ? "Results appear here when the pipeline completes." : job
-            ? "Check the decision log or run the analysis again."
-            : "Upload an instrument export or load the example files to begin."}</span>
+          <p>{t(pending ? "Analysis in progress" : job ? "No results for this run" : "No analysis yet")}</p>
+          {!pending && job ? <a href="#decisions">{t("Open the decision log")}</a> : null}
         </div>
       )}
     </section>
@@ -164,26 +165,27 @@ function ResultTab({ tab, dataset, jobId, selectedFigure, onFigure, onTemplate }
 }
 
 function Data({ dataset }: { dataset: DatasetResult }) {
+  const { t } = useLanguage();
   const { columns, preview, row_count: rowCount, ingest } = dataset;
   const metadata = Object.entries(ingest?.raw_metadata ?? {});
   return (
     <>
       <div className="section-heading">
         <div>
-          <h3>Data preview</h3>
-          <p>Showing {formatCount(preview.length)} of {formatCount(rowCount)} rows.</p>
+          <h3>{t("Data preview")}</h3>
+          <p>{t("Showing {shown} of {total} rows.", { shown: formatCount(preview.length), total: formatCount(rowCount) })}</p>
         </div>
-        <span className="count-tag">{formatCount(columns.length)} columns</span>
+        <span className="count-tag">{t("{count} columns", { count: formatCount(columns.length) })}</span>
       </div>
-      <div className="data-table-frame" tabIndex={0} aria-label="Scrollable data preview">
-        <table aria-label="Data preview">
+      <div className="data-table-frame" tabIndex={0} aria-label={t("Scrollable data preview")}>
+        <table aria-label={t("Data preview")}>
           <thead>
             <tr>
-              <th scope="col" className="row-index">Row</th>
+              <th scope="col" className="row-index">{t("Row")}</th>
               {columns.map(column => (
                 <th scope="col" key={column.name}>
                   <span>{column.name}</span>
-                  <small>{[column.role, column.unit, column.dtype].filter(Boolean).join(" · ")}</small>
+                  <small>{[t(column.role), column.unit, t(column.dtype)].filter(Boolean).join(" · ")}</small>
                 </th>
               ))}
             </tr>
@@ -199,11 +201,11 @@ function Data({ dataset }: { dataset: DatasetResult }) {
         </table>
       </div>
       <details className="schema-details">
-        <summary>Inferred column roles</summary>
+        <summary>{t("Inferred column roles")}</summary>
         <ul>
           {columns.map(column => (
             <li key={column.name}>
-              <span>{column.name}</span><span>{column.role}</span>
+              <span>{column.name}</span><span>{t(column.role)}</span>
               <span>{column.confidence === null ? "—" : formatConfidence(column.confidence)}</span>
             </li>
           ))}
@@ -211,10 +213,10 @@ function Data({ dataset }: { dataset: DatasetResult }) {
       </details>
       {ingest ? (
         <details className="schema-details">
-          <summary>Source and instrument metadata</summary>
+          <summary>{t("Source and instrument metadata")}</summary>
           <dl className="metric-list">
-            <div><dt>Container</dt><dd>{ingest.container}</dd></div>
-            <div><dt>Adapter</dt><dd>{ingest.adapter_id}</dd></div>
+            <div><dt>{t("Container")}</dt><dd>{ingest.container}</dd></div>
+            <div><dt>{t("Adapter")}</dt><dd>{ingest.adapter_id}</dd></div>
             {metadata.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
           </dl>
         </details>
@@ -231,18 +233,19 @@ const proposalSources = new Map([
 ]);
 
 function HeldOutValidation({ receipt }: { receipt?: AdapterValidation | null }) {
+  const { t } = useLanguage();
   const passed = receipt?.checks.filter(check => check.passed).length ?? 0;
 
   return (
     <section className="analysis-detail" aria-labelledby="adapter-validation-heading">
       <div className="section-heading">
         <div>
-          <h3 id="adapter-validation-heading">Held-out adapter validation</h3>
-          {!receipt ? <p>No held-out validation receipt is available for this dataset.</p> : null}
+          <h3 id="adapter-validation-heading">{t("Held-out adapter validation")}</h3>
+          {!receipt ? <p>{t("No held-out validation receipt is available for this dataset.")}</p> : null}
         </div>
         {receipt?.checks.length ? (
           <span className={`count-tag ${passed === receipt.checks.length ? "check-pass" : "check-review"}`}>
-            {passed} of {receipt.checks.length} checks passed
+            {t("{passed} of {total} checks passed", { passed, total: receipt.checks.length })}
           </span>
         ) : null}
       </div>
@@ -250,14 +253,14 @@ function HeldOutValidation({ receipt }: { receipt?: AdapterValidation | null }) 
       {receipt ? (
         <>
           <dl className="metric-list validation-metadata">
-            <div><dt>Validated adapter</dt><dd><code>{receipt.adapter_id}</code></dd></div>
-            <div><dt>Proposal source</dt><dd>{proposalSources.get(receipt.proposal_source) ?? receipt.proposal_source}</dd></div>
-            <div><dt>Validation confidence</dt><dd>{formatConfidence(receipt.confidence)}</dd></div>
+            <div><dt>{t("Validated adapter")}</dt><dd><code>{receipt.adapter_id}</code></dd></div>
+            <div><dt>{t("Proposal source")}</dt><dd>{t(proposalSources.get(receipt.proposal_source) ?? receipt.proposal_source)}</dd></div>
+            <div><dt>{t("Validation confidence")}</dt><dd>{formatConfidence(receipt.confidence)}</dd></div>
           </dl>
-          {receipt.checks.length ? <CheckList checks={receipt.checks} /> : <p className="muted">No individual checks were recorded.</p>}
+          {receipt.checks.length ? <CheckList checks={receipt.checks} /> : <p className="muted">{t("No individual checks were recorded.")}</p>}
           <details className="schema-details">
-            <summary>Validated adapter YAML</summary>
-            <pre className="adapter-yaml" tabIndex={0} aria-label="Adapter YAML code"><code>{receipt.yaml}</code></pre>
+            <summary>{t("Validated adapter YAML")}</summary>
+            <pre className="adapter-yaml" tabIndex={0} aria-label={t("Adapter YAML code")}><code>{receipt.yaml}</code></pre>
           </details>
         </>
       ) : null}
@@ -266,24 +269,25 @@ function HeldOutValidation({ receipt }: { receipt?: AdapterValidation | null }) 
 }
 
 function Design({ design, rowCount }: { design: DatasetResult["design"]; rowCount: number }) {
+  const { t } = useLanguage();
   const { replication, factors } = design;
   return (
     <>
       <div className="section-heading">
-        <div><h3>Experimental design</h3>{replication.nesting ? <p>{replication.nesting}</p> : null}</div>
+        <div><h3>{t("Experimental design")}</h3>{replication.nesting ? <p>{replication.nesting}</p> : null}</div>
       </div>
       <dl className="summary-grid">
-        <div><dt>Outcome</dt><dd>{design.response} {design.response_unit ? <small>· {design.response_unit}</small> : null}</dd></div>
-        <div><dt>Test family</dt><dd>{testFamilyLabels[design.test_family]}</dd></div>
-        <div><dt>Biological replicates</dt><dd>{replication.level === "unknown" ? "Unresolved" : formatCount(replication.n_bio)}</dd></div>
-        <div><dt>Observations</dt><dd>{formatCount(rowCount)} <small>· {design.pairing ? "paired" : "unpaired"}</small></dd></div>
-        {design.subject_col ? <div><dt>Subject identifier</dt><dd>{design.subject_col}</dd></div> : null}
-        {replication.technical_col ? <div><dt>Technical replicate column</dt><dd>{replication.technical_col}</dd></div> : null}
-        {design.blocking ? <div><dt>Blocking factor</dt><dd>{design.blocking}</dd></div> : null}
-        {design.time_col ? <div><dt>Time column</dt><dd>{design.time_col}</dd></div> : null}
-        {design.dose_col ? <div><dt>Dose column</dt><dd>{design.dose_col}</dd></div> : null}
+        <div><dt>{t("Outcome")}</dt><dd>{design.response} {design.response_unit ? <small>· {design.response_unit}</small> : null}</dd></div>
+        <div><dt>{t("Test family")}</dt><dd>{t(testFamilyLabels[design.test_family])}</dd></div>
+        <div><dt>{t("Biological replicates")}</dt><dd>{replication.level === "unknown" ? t("Unresolved") : formatCount(replication.n_bio)}</dd></div>
+        <div><dt>{t("Observations")}</dt><dd>{formatCount(rowCount)} <small>· {t(design.pairing ? "paired" : "unpaired")}</small></dd></div>
+        {design.subject_col ? <div><dt>{t("Subject identifier")}</dt><dd>{design.subject_col}</dd></div> : null}
+        {replication.technical_col ? <div><dt>{t("Technical replicate column")}</dt><dd>{replication.technical_col}</dd></div> : null}
+        {design.blocking ? <div><dt>{t("Blocking factor")}</dt><dd>{design.blocking}</dd></div> : null}
+        {design.time_col ? <div><dt>{t("Time column")}</dt><dd>{design.time_col}</dd></div> : null}
+        {design.dose_col ? <div><dt>{t("Dose column")}</dt><dd>{design.dose_col}</dd></div> : null}
       </dl>
-      <h4 className="subheading">Factors and levels</h4>
+      <h4 className="subheading">{t("Factors and levels")}</h4>
       {Object.keys(factors).length ? (
         <dl className="factor-list">
           {Object.entries(factors).map(([factor, levels]) => (
@@ -293,7 +297,7 @@ function Design({ design, rowCount }: { design: DatasetResult["design"]; rowCoun
             </div>
           ))}
         </dl>
-      ) : <p className="muted">No factors were inferred for this dataset.</p>}
+      ) : <p className="muted">{t("No factors were inferred for this dataset.")}</p>}
     </>
   );
 }
@@ -307,17 +311,18 @@ function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: 
   onFigure: (id: string) => void;
   onTemplate: (template: Template) => void;
 }) {
+  const { t } = useLanguage();
   const [figureError, setFigureError] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
-  const title = figureTitle(figure, index);
+  const title = figureTitle(figure, index, t);
   const artifacts = Object.entries(figure.files);
   const preview = figure.files.png ?? figure.files.svg;
   const currentCaption = figure.caption || report.captions[index];
-  const paper = [
+  const paper: [string, string][] = [
     ["Methods", report.methods],
     ["Results", report.results],
-    ...(currentCaption ? [["Figure caption", currentCaption]] : []),
   ];
+  if (currentCaption) paper.push(["Figure caption", currentCaption]);
 
   async function copyPaper() {
     try {
@@ -332,11 +337,11 @@ function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: 
     <>
       <div className="section-heading figure-heading">
         <div>
-          <h3>Figure and paper</h3>
+          <h3>{t("Figure and paper")}</h3>
           <p>{title} · {formatMeasure(figure.width_mm)} mm · {formatCount(figure.dpi)} dpi</p>
         </div>
         <label className="template-field">
-          <span>Figure template</span>
+          <span>{t("Figure template")}</span>
           <div className="select-wrap">
             <select value={figure.template} onChange={event => onTemplate(event.target.value as Template)}>
               {templates.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
@@ -347,10 +352,10 @@ function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: 
       </div>
       {figures.length > 1 ? (
         <div className="result-file-bar">
-          <label htmlFor="result-figure"><FileChartColumn size={16} /> Result figure</label>
+          <label htmlFor="result-figure"><FileChartColumn size={16} /> {t("Result figure")}</label>
           <div className="select-wrap result-select">
             <select id="result-figure" value={figure.id} onChange={event => onFigure(event.target.value)}>
-              {figures.map((item, ordinal) => <option key={item.id} value={item.id}>{figureTitle(item, ordinal)}</option>)}
+              {figures.map((item, ordinal) => <option key={item.id} value={item.id}>{figureTitle(item, ordinal, t)}</option>)}
             </select>
             <ChevronDown size={15} aria-hidden="true" />
           </div>
@@ -358,11 +363,11 @@ function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: 
       ) : null}
       <div className="figure-frame">
         {preview && !figureError ? <img src={artifactUrl(jobId, preview)} alt={title} onError={() => setFigureError(true)} /> :
-          <div className="figure-unavailable"><CircleAlert size={20} /> The figure preview is unavailable.</div>}
+          <div className="figure-unavailable"><CircleAlert size={20} /> {t("The figure preview is unavailable.")}</div>}
       </div>
 
       {artifacts.length ? (
-        <div className="format-links" aria-label="Figure downloads">
+        <div className="format-links" aria-label={t("Figure downloads")}>
           {artifacts.map(([format, path]) => (
             <a className="button button-neutral" key={format} href={artifactUrl(jobId, path)} download>
               <ArrowDownToLine size={15} /> {format.toUpperCase()}
@@ -372,18 +377,19 @@ function Paper({ figures, figure, index, report, jobId, onFigure, onTemplate }: 
       ) : null}
 
       <div className="paper-head">
-        <h4>Draft text</h4>
-        <button type="button" className="text-button" onClick={() => void copyPaper()}><Copy size={15} /> Copy paper text</button>
+        <h4>{t("Draft text")}</h4>
+        <button type="button" className="text-button" onClick={() => void copyPaper()}><Copy size={15} /> {t("Copy paper text")}</button>
       </div>
-      {copyStatus ? <p className="copy-status" role="status">{copyStatus}</p> : null}
+      {copyStatus ? <p className="copy-status" role="status">{t(copyStatus)}</p> : null}
       <dl className="paper-sections">
-        {paper.map(([label, copy]) => <div key={label}><dt>{label}</dt><dd>{copy}</dd></div>)}
+        {paper.map(([label, copy]) => <div key={label}><dt>{t(label)}</dt><dd>{copy}</dd></div>)}
       </dl>
     </>
   );
 }
 
 function CheckList({ checks }: { checks: ComplianceCheck[] }) {
+  const { t } = useLanguage();
   return (
     <ul className="compliance-list">
       {checks.map((check, index) => (
@@ -392,7 +398,7 @@ function CheckList({ checks }: { checks: ComplianceCheck[] }) {
             {check.passed ? <Check size={17} /> : <CircleAlert size={17} />}
           </span>
           <div><h4>{check.rule}</h4><p>{check.detail}</p></div>
-          <span className={`check-status ${check.passed ? "check-pass" : "check-review"}`}>{check.passed ? "Pass" : "Review"}</span>
+          <span className={`check-status ${check.passed ? "check-pass" : "check-review"}`}>{t(check.passed ? "Pass" : "Review")}</span>
         </li>
       ))}
     </ul>
@@ -403,20 +409,21 @@ function Compliance({ checks, qc }: {
   checks: DatasetResult["report"]["compliance"];
   qc: DatasetResult["stats"]["qc"];
 }) {
+  const { t } = useLanguage();
   const passed = checks.filter(check => check.passed).length;
   const metrics = Object.entries(qc ?? {});
   return (
     <>
       <div className="section-heading">
-        <div><h3>Figure compliance</h3><p>Checks against the selected journal preset.</p></div>
-        <span className="count-tag">{passed} of {checks.length} passed</span>
+        <div><h3>{t("Figure compliance")}</h3><p>{t("Checks against the selected journal preset.")}</p></div>
+        <span className="count-tag">{t("{passed} of {total} passed", { passed, total: checks.length })}</span>
       </div>
       <CheckList checks={checks} />
       {metrics.length ? (
         <div className="analysis-detail">
-          <h4 className="subheading">Data quality metrics</h4>
+          <h4 className="subheading">{t("Data quality metrics")}</h4>
           <dl className="metric-list">
-            {metrics.map(([key, value]) => <div key={key}><dt>{displayLabel(key)}</dt><dd>{formatMeasure(value)}</dd></div>)}
+            {metrics.map(([key, value]) => <div key={key}><dt>{t(displayLabel(key))}</dt><dd>{t(formatMeasure(value))}</dd></div>)}
           </dl>
         </div>
       ) : null}
@@ -425,6 +432,7 @@ function Compliance({ checks, qc }: {
 }
 
 function Bundle({ bundle, jobId }: { bundle: BundleResult; jobId: string }) {
+  const { t } = useLanguage();
   const [inlineManifest, setInlineManifest] = useState<string>();
   useEffect(() => {
     if (bundle.manifest_path) return;
@@ -442,18 +450,18 @@ function Bundle({ bundle, jobId }: { bundle: BundleResult; jobId: string }) {
   return (
     <>
       <div className="section-heading">
-        <div><h3>Reproducibility bundle</h3><p>Download the archive and inspect the analysis manifest.</p></div>
+        <div><h3>{t("Reproducibility bundle")}</h3><p>{t("Download the archive and inspect the analysis manifest.")}</p></div>
       </div>
       {Object.keys(bundle.input_hashes).length ? (
         <dl className="hash-block">
           {Object.entries(bundle.input_hashes).map(([file, hash]) => (
-            <div key={file}><dt>Source SHA-256 · {file}</dt><dd><code>{hash}</code></dd></div>
+            <div key={file}><dt>{t("Source SHA-256")} · {file}</dt><dd><code>{hash}</code></dd></div>
           ))}
         </dl>
       ) : null}
       {Object.keys(bundle.figure_hashes).length ? (
         <details className="schema-details">
-          <summary>Rendered figure checksums</summary>
+          <summary>{t("Rendered figure checksums")}</summary>
           <dl className="hash-block">
             {Object.entries(bundle.figure_hashes).map(([figure, hash]) => (
               <div key={figure}><dt>{figure}</dt><dd><code>{hash}</code></dd></div>
@@ -461,11 +469,11 @@ function Bundle({ bundle, jobId }: { bundle: BundleResult; jobId: string }) {
           </dl>
         </details>
       ) : null}
-      {files.length ? <p className="muted">Archive includes {files.join(" and ")}.</p> : null}
+      {files.length ? <p className="muted">{t("Archive includes {files}.", { files: files.join(t(" and ")) })}</p> : null}
       <div className="format-links">
-        <a className="button button-primary" href={artifactUrl(jobId, bundle.archive)} download><Archive size={16} /> Reproducibility bundle</a>
+        <a className="button button-primary" href={artifactUrl(jobId, bundle.archive)} download><Archive size={16} /> {t("Reproducibility bundle")}</a>
         {manifestUrl ? (
-          <a className="button button-neutral" href={manifestUrl} download="manifest.json"><ClipboardList size={16} /> Manifest</a>
+          <a className="button button-neutral" href={manifestUrl} download="manifest.json"><ClipboardList size={16} /> {t("Manifest")}</a>
         ) : null}
       </div>
     </>

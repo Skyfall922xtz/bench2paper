@@ -39,6 +39,10 @@ export interface JobEvent {
   confidence: number | null;
 }
 
+export function latestStageEvents(events: readonly JobEvent[]) {
+  return new Map(events.map(event => [event.stage, event]));
+}
+
 export interface Column {
   name: string;
   role: "signal" | "time" | "dose" | "well" | "sample" | "replicate" | "factor" | "block" | "other";

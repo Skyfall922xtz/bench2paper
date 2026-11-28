@@ -69,7 +69,7 @@ def validate_result(client: TestClient, snapshot: dict, paths: list[Path], *, re
         require(len(dataset["preview"]) == min(20, dataset["row_count"]), f"{name}: preview has the wrong row count.")
         require(all(col["name"] and col["role"] and col["dtype"] for col in dataset["columns"]), f"{name}: schema is empty.")
         design = dataset["design"]
-        require(design["response"] and design["factors"], f"{name}: design is incomplete.")
+        require(design["response"] and (design["factors"] or design["dose_col"]), f"{name}: design is incomplete.")
         require(stats := dataset["stats"], f"{name}: statistics are missing.")
         require(stats["test"] and math.isfinite(stats["statistic"]), f"{name}: no finite test statistic.")
         if path.name == "plate_run_07.xlsx":

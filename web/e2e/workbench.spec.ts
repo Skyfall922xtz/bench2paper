@@ -22,6 +22,40 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   const dataset = page.getByLabel('Result dataset');
   await expect(dataset.locator('option')).toHaveCount(3);
 
+  const overview = page.getByRole('region', { name: 'Run overview' });
+  await expect(overview.getByText('Pipeline stages', { exact: true }).locator('..')).toContainText('7 / 7');
+  await expect(overview.getByText('Observations', { exact: true }).locator('..').locator('dd')).toHaveText(/^\d[\d,]*$/);
+  await overview.getByRole('link', { name: /figure checks/i }).click();
+  await expect(page.getByRole('tab', { name: 'Compliance' })).toHaveAttribute('aria-selected', 'true');
+  const shortcuts = page.getByRole('region', { name: 'Datasets' });
+  await shortcuts.getByRole('link', { name: /qpcr_ct\.csv/i }).click();
+  await expect(dataset).toHaveValue('qpcr_ct.csv');
+  await shortcuts.getByRole('link', { name: /plate_run_07\.xlsx/i }).click();
+  await expect(dataset).toHaveValue('plate_run_07.xlsx');
+
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+  await expect(page.getByRole('tablist', { name: '结果视图' }).getByRole('tab')).toHaveText(['数据', '设计', '统计', '论文', '合规检查', '归档']);
+  await expect(page.getByRole('tab', { name: '合规检查' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel').getByRole('heading', { name: '图表合规性' })).toBeVisible();
+  await page.getByRole('tab', { name: '数据' }).click();
+  await expect(page.getByRole('table', { name: '数据预览' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '结果数据集' })).toHaveValue('plate_run_07.xlsx');
+  await expect(page.getByText('实时分析', { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
+  await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+
+  const search = page.getByRole('searchbox', { name: 'Search decisions' });
+  await search.fill('held-out');
+  const log = page.getByRole('list', { name: 'Analysis decisions' });
+  await expect(log.getByRole('listitem').first()).toContainText(/held-out/i);
+  await search.fill('no-matching-decision-test');
+  await expect(page.getByText('No decisions match these filters.')).toBeVisible();
+  await search.clear();
+  const stage = page.getByLabel('Filter decisions by stage');
+  await stage.selectOption('schema');
+  await expect(log.getByRole('listitem').first()).toContainText('Schema');
+  await stage.selectOption('');
+
   await page.getByRole('tab', { name: 'Data' }).click();
   const preview = page.getByRole('table', { name: 'Data preview' });
   await expect(preview.getByRole('row')).toHaveCount(21);
@@ -45,7 +79,11 @@ test('analyzes all three examples, renders the six tabs and replays the same res
     page.getByRole('link', { name: 'Reproducibility bundle' }).click(),
   ]);
   expect(archive.suggestedFilename()).toMatch(/\.zip$/);
-  await expect(page.getByRole('link', { name: 'Manifest' })).toBeVisible();
+  const [manifest] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: 'Manifest' }).click(),
+  ]);
+  expect(manifest.suggestedFilename()).toMatch(/\.json$/);
 
   await dataset.selectOption({ label: "qpcr_ct.csv" });
   await page.getByRole('tab', { name: 'Stats' }).click();
@@ -63,21 +101,77 @@ test('analyzes all three examples, renders the six tabs and replays the same res
   const rerun = page.waitForResponse((response) => response.url().endsWith('/jobs') && response.request().method() === 'POST');
   await page.getByLabel('Figure template').selectOption('acs');
   expect((await rerun).status()).toBe(202);
+  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7', { timeout: 45_000 });
   await expect(page.getByText('Live analysis', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Figure template')).toHaveValue('acs');
-  await expect(page.getByRole('progressbar', { name: 'Pipeline stages complete' })).toHaveAttribute('aria-valuenow', '7', { timeout: 45_000 });
 });
 
 test('lets users recover from an unsupported file on a small screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByLabel('Upload instrument files').setInputFiles({
+  const run = page.getByRole('button', { name: 'Run analysis' });
+  await expect(run).toBeDisabled();
+  await page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('link', { name: 'Source files' }).click();
+  await expect(page).toHaveURL(/#sources$/);
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: 'Browse files' }).click(),
+  ]);
+  await chooser.setFiles({
     name: 'unsupported.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('a dataset without an instrument schema\n'),
   });
   await page.getByRole('button', { name: 'Run analysis' }).click();
   await expect(page.getByRole('alert').last()).toContainText(/unsupported|schema|could not|recogniz/i);
-  await expect(page.getByRole('button', { name: 'Run analysis' })).toBeEnabled();
+  await expect(run).toBeEnabled();
+  await page.getByRole('button', { name: 'Dismiss error' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove unsupported.txt' }).click();
+  await expect(run).toBeDisabled();
+  const browse = page.getByRole('button', { name: 'Browse files' });
+  await browse.focus();
+  const [keyboardChooser] = await Promise.all([page.waitForEvent('filechooser'), browse.press('Enter')]);
+  await keyboardChooser.setFiles([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('switches the mobile workspace language, keeps files and remembers the preference', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Analysis workspace' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.getByRole('heading', { name: '分析工作区' })).toBeVisible();
+  await page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '源文件' }).click();
+  await expect(page).toHaveURL(/#sources$/);
+
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: '选择文件' }).click(),
+  ]);
+  await chooser.setFiles({
+    name: 'example.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('example.json：不支持此文件类型');
+  await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
+  await expect(alert).toContainText('example.json: unsupported file type');
+  await page.getByRole('button', { name: 'Dismiss error' }).click();
+
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+  await page.getByRole('button', { name: '加载示例文件' }).click();
+  await expect(page.getByRole('list', { name: '已选文件' }).getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: '运行分析' })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
+  await expect(page.getByRole('list', { name: 'Selected files' }).getByRole('listitem')).toHaveCount(3);
+  await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
+
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: '界面语言' })).toHaveValue('zh-CN');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.getByRole('heading', { name: '分析工作区' })).toBeVisible();
 });

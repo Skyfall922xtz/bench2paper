@@ -130,6 +130,30 @@ def _analysis_config(ingested, config: dict) -> dict:
     return config
 
 
+def _run_p2(stages, engine, ingested, config):
+    if ingested.adapter_id != "qpcr_csv_v1":
+        return stages.run_combined(engine, ingested, config)
+
+    # Each target is a different assay. Pass each stratum to P2 so its design
+    # selector can use the sample pairing within that target.
+    targets = sorted({str(row["Target"]) for row in ingested.records if row.get("Target") is not None})
+    selected = config.get("target", targets[0] if targets else None)
+    if selected not in targets:
+        raise ValueError(f"{ingested.path}: choose a Ct target from {targets}.")
+    columns = [replace(column, role="other") if column.name == "Target" else column for column in ingested.columns]
+    results = {}
+    for target in [selected, *(name for name in targets if name != selected)]:
+        partition = replace(ingested, columns=columns, records=[row for row in ingested.records if row.get("Target") == target])
+        results[target] = stages.run_combined(engine, partition, config)
+    design, stats = results[selected]
+    return replace(design, decisions=[*design.decisions, Decision(
+        "design", f"Ct overview target: {selected}",
+        "P2 analyzed each recorded target separately with its own matched samples", 1.0,
+    )]), replace(stats, effects={
+        **stats.effects, **{f"Target {name}": pair[1] for name, pair in results.items() if name != selected},
+    })
+
+
 def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Path, emit: Emit | None = None) -> JobResult:
     if not inputs:
         raise ValueError("Provide at least one instrument export.")
@@ -209,7 +233,7 @@ def run_pipeline(inputs: list[Path], config: dict, template: str, output_dir: Pa
                 if options is not config:
                     record([Decision("stats", "Canonical plate uses the 24 h endpoint",
                                      "The frozen demo specifies the endpoint contrast", 1.0)], "stats")
-                design, stats = design_engine.run_combined(combined, data, options)
+                design, stats = _run_p2(design_engine, combined, data, options)
                 designs.append(design)
                 statistics.append(stats)
                 record(design.decisions, "design", event_stage="stats")
